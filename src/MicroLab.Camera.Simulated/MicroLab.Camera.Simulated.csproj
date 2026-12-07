@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Description>Эмулятор камеры для тестов и отладки без оборудования.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MicroLab.Core\MicroLab.Core.csproj" />
+  </ItemGroup>
+</Project>

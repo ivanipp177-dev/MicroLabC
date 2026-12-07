@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>MicroLab</AssemblyName>
+    <RootNamespace>MicroLab.App</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MicroLab.Core\MicroLab.Core.csproj" />
+    <ProjectReference Include="..\MicroLab.Wpf\MicroLab.Wpf.csproj" />
+    <ProjectReference Include="..\MicroLab.Capture\MicroLab.Capture.csproj" />
+    <ProjectReference Include="..\MicroLab.Recording\MicroLab.Recording.csproj" />
+    <ProjectReference Include="..\MicroLab.Camera.ToupTek\MicroLab.Camera.ToupTek.csproj" />
+    <ProjectReference Include="..\MicroLab.Camera.Simulated\MicroLab.Camera.Simulated.csproj" />
+  </ItemGroup>
+</Project>

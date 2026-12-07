@@ -1,0 +1,6 @@
+bin/
+obj/
+video/
+.vs/
+*.user
+TestResults/

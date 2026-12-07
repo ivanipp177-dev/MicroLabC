@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Description>Общие WPF-компоненты: показ видео с камеры.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MicroLab.Core\MicroLab.Core.csproj" />
+  </ItemGroup>
+</Project>

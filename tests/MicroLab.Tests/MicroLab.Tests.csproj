@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MicroLab.Core\MicroLab.Core.csproj" />
+    <ProjectReference Include="..\..\src\MicroLab.Capture\MicroLab.Capture.csproj" />
+    <ProjectReference Include="..\..\src\MicroLab.Recording\MicroLab.Recording.csproj" />
+    <ProjectReference Include="..\..\src\MicroLab.Camera.Simulated\MicroLab.Camera.Simulated.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

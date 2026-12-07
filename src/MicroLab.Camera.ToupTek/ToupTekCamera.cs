@@ -1,0 +1,220 @@
+using MicroLab.Core;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace MicroLab.Camera.ToupTek;
+
+/// <summary>Камеры ToupTek (ToupCamSDK). Обёртка над классом производителя <c>Toupcam</c>.</summary>
+public sealed class ToupTekCameraProvider : ICameraProvider
+{
+    private static readonly object InitLock = new();
+    private static bool _initialized;
+
+    public string Name => "ToupTek";
+
+    /// <summary>Ошибка загрузки toupcam.dll, если была.</summary>
+    public string? LoadError { get; private set; }
+
+    private void EnsureInit()
+    {
+        lock (InitLock)
+        {
+            if (_initialized) return;
+            _initialized = true;
+            try { Toupcam.GigeEnable(null); } // поддержка GigE-камер; для USB не мешает
+            catch (EntryPointNotFoundException) { }
+        }
+    }
+
+    public IReadOnlyList<CameraInfo> Enumerate()
+    {
+        try
+        {
+            EnsureInit();
+            var devices = Toupcam.EnumV2();
+            LoadError = null;
+            return devices.Select(d => new CameraInfo(
+                    Name, d.id, d.displayname,
+                    (d.model.flag & (ulong)Toupcam.eFLAG.FLAG_MONO) != 0,
+                    Enumerable.Range(0, (int)Math.Min(d.model.preview, (uint)d.model.res.Length))
+                        .Select(i => new Resolution(i, (int)d.model.res[i].width, (int)d.model.res[i].height))
+                        .ToList()))
+                .ToList();
+        }
+        catch (DllNotFoundException ex)
+        {
+            LoadError = "Не найден toupcam.dll рядом с программой. " + ex.Message;
+            return [];
+        }
+    }
+
+    public ICamera Open(CameraInfo info)
+    {
+        EnsureInit();
+        var cam = Toupcam.Open(info.Id) ?? throw new InvalidOperationException($"Не удалось открыть камеру «{info.Name}».");
+        return new ToupTekCamera(info, cam);
+    }
+}
+
+public sealed class ToupTekCamera : ICamera, ICameraImageControls
+{
+    private readonly Toupcam _cam;
+    private readonly object _lock = new();
+    private readonly FpsMeter _meter = new();
+    private Frame? _latest;
+    private long _total;
+    private long _seq;
+    private int _width, _height;
+    private volatile bool _running;
+    private bool _disposed;
+
+    internal ToupTekCamera(CameraInfo info, Toupcam cam)
+    {
+        Info = info;
+        _cam = cam;
+        // Bgr32 — родной формат WPF (как в примере SDK demowpf)
+        _cam.put_Option(Toupcam.eOPTION.OPTION_RGB, 2);
+        _cam.put_Option(Toupcam.eOPTION.OPTION_BYTEORDER, 1);
+        // отдельный поток для колбэков, чтобы обработка кадра не тормозила приём
+        _cam.put_Option(Toupcam.eOPTION.OPTION_CALLBACK_THREAD, 1);
+        _cam.put_AutoExpoEnable(true);
+    }
+
+    public CameraInfo Info { get; }
+    public Resolution? CurrentResolution { get; private set; }
+    public bool IsRunning => _running;
+    public Frame? LatestFrame => Volatile.Read(ref _latest);
+    public long TotalFrames => Interlocked.Read(ref _total);
+    public ICameraImageControls? Controls => this;
+
+    public double MeasuredFps
+    {
+        get
+        {
+            if (_cam.get_FrameRate(out uint n, out uint t, out _) && t > 0) return n * 1000.0 / t;
+            return _meter.Fps;
+        }
+    }
+
+    public event EventHandler<Frame>? FrameArrived;
+    public event EventHandler<CameraFault>? Faulted;
+    public event EventHandler? ExposureChanged;
+
+    public void Start(Resolution resolution)
+    {
+        lock (_lock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_running)
+            {
+                _running = false;
+                _cam.Stop();
+            }
+            if (!_cam.put_eSize((uint)resolution.Index))
+                throw new InvalidOperationException($"Камера не приняла разрешение {resolution}.");
+            if (!_cam.get_FinalSize(out _width, out _height))
+                throw new InvalidOperationException("Не удалось получить размер кадра.");
+            CurrentResolution = resolution;
+            Volatile.Write(ref _latest, null);
+            _seq = 0;
+            _meter.Reset();
+            _running = true;
+            if (!_cam.StartPullModeWithCallback(OnEvent))
+            {
+                _running = false;
+                throw new InvalidOperationException("Не удалось запустить камеру.");
+            }
+        }
+    }
+
+    public void Stop()
+    {
+        lock (_lock)
+        {
+            if (!_running) return;
+            _running = false;
+            _cam.Stop();
+        }
+    }
+
+    // Вызывается из потока toupcam.dll
+    private void OnEvent(Toupcam.eEVENT evt)
+    {
+        switch (evt)
+        {
+            case Toupcam.eEVENT.EVENT_IMAGE:
+                PullFrame();
+                break;
+            case Toupcam.eEVENT.EVENT_EXPOSURE:
+                ExposureChanged?.Invoke(this, EventArgs.Empty);
+                break;
+            case Toupcam.eEVENT.EVENT_DISCONNECTED:
+                _running = false;
+                Faulted?.Invoke(this, new CameraFault(CameraFaultKind.Disconnected, "Камера отключена."));
+                break;
+            case Toupcam.eEVENT.EVENT_ERROR:
+                _running = false;
+                Faulted?.Invoke(this, new CameraFault(CameraFaultKind.Error, "Ошибка камеры."));
+                break;
+            case Toupcam.eEVENT.EVENT_NOFRAMETIMEOUT:
+                Faulted?.Invoke(this, new CameraFault(CameraFaultKind.NoFrameTimeout, "Камера перестала отдавать кадры."));
+                break;
+        }
+    }
+
+    private void PullFrame()
+    {
+        if (!_running) return;
+        int w = _width, h = _height, stride = w * 4;
+        // Новый буфер на каждый кадр: кадр неизменяем и может жить в записи/превью сколько нужно.
+        // Если при 4K появятся паузы GC — заменить на пул буферов (см. README, «Оптимизация»).
+        var data = GC.AllocateUninitializedArray<byte>(stride * h);
+        if (!_cam.PullImage(data, 0, 32, stride, out Toupcam.FrameInfoV4 _)) return;
+        var frame = new Frame(w, h, PixelFormat.Bgr32, data, stride, _seq++, DateTimeOffset.Now);
+        Volatile.Write(ref _latest, frame);
+        Interlocked.Increment(ref _total);
+        _meter.Tick();
+        FrameArrived?.Invoke(this, frame);
+    }
+
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _running = false;
+            _cam.Close(); // останавливает поток SDK
+        }
+    }
+
+    // ---- ICameraImageControls ----
+    public bool AutoExposure
+    {
+        get => _cam.get_AutoExpoEnable(out bool on) && on;
+        set => _cam.put_AutoExpoEnable(value);
+    }
+    public uint ExposureTimeUs
+    {
+        get => _cam.get_ExpoTime(out uint t) ? t : 0;
+        set => _cam.put_ExpoTime(value);
+    }
+    public (uint Min, uint Max) ExposureTimeRange =>
+        _cam.get_ExpTimeRange(out uint lo, out uint hi, out _) ? (lo, Math.Max(lo, hi)) : (0u, 0u);
+    public ushort Gain
+    {
+        get => _cam.get_ExpoAGain(out ushort g) ? g : (ushort)100;
+        set => _cam.put_ExpoAGain(value);
+    }
+    public (ushort Min, ushort Max)? GainRange =>
+        _cam.get_ExpoAGainRange(out ushort lo, out ushort hi, out _) && hi > lo ? (lo, hi) : null;
+    public bool SupportsWhiteBalance => !Info.IsMono;
+    public void WhiteBalanceOnce() => _cam.AwbOnce();
+}
+
+/// <summary>Модуль камер ToupTek.</summary>
+public sealed class ToupTekCameraModule : IMicroLabModule
+{
+    public string Name => "Камеры ToupTek";
+    public void Register(IServiceCollection services) =>
+        services.AddSingleton<ICameraProvider, ToupTekCameraProvider>();
+}

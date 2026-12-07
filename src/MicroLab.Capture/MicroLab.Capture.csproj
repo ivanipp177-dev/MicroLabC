@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Description>Сеанс захвата: выбор камеры и разрешения, запись, снимки.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MicroLab.Core\MicroLab.Core.csproj" />
+    <ProjectReference Include="..\MicroLab.Recording\MicroLab.Recording.csproj" />
+  </ItemGroup>
+</Project>

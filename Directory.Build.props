@@ -1,0 +1,16 @@
+<Project>
+  <!-- Общие настройки для всех проектов решения -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+    <Version>0.1.0</Version>
+    <Company>MicroLab</Company>
+    <Product>MicroLab</Product>
+    <!-- Позволяет собирать WPF-проекты не только на Windows (для CI и агентов) -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Путь к ToupCamSDK. Переопределяется: dotnet build -p:ToupCamSdkDir=... -->
+    <ToupCamSdkDir Condition="'$(ToupCamSdkDir)' == ''">D:\MicroscopeSoft\MicroLab\ToupCamSDK</ToupCamSdkDir>
+  </PropertyGroup>
+</Project>

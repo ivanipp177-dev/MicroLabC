@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Description>Камеры ToupTek через ToupCamSDK (toupcam.cs + toupcam.dll).</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- предупреждения из файла производителя не показываем -->
+    <NoWarn>$(NoWarn);CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8625;CS0618;CS8605;CS8619;CS0649;CS0169;CS0414;CA1416;SYSLIB0004;SYSLIB1054</NoWarn>
+    <ToupCamCs>$(ToupCamSdkDir)\dotnet\toupcam.cs</ToupCamCs>
+    <ToupCamDll>$(ToupCamSdkDir)\win\x64\toupcam.dll</ToupCamDll>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MicroLab.Core\MicroLab.Core.csproj" />
+  </ItemGroup>
+  <!-- Обёртка производителя компилируется прямо из SDK, в репозиторий её не копируем -->
+  <ItemGroup>
+    <Compile Include="$(ToupCamCs)" Link="Vendor\toupcam.cs" />
+  </ItemGroup>
+  <!-- toupcam.dll копируется в выходную папку всех проектов, которые ссылаются на этот -->
+  <ItemGroup Condition="Exists('$(ToupCamDll)')">
+    <None Include="$(ToupCamDll)" Link="toupcam.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <Target Name="CheckToupCamSdk" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(ToupCamCs)')" Text="Не найден $(ToupCamCs). Укажите путь к SDK: dotnet build -p:ToupCamSdkDir=путь_к_ToupCamSDK (или поправьте Directory.Build.props)." />
+    <Warning Condition="'$(OS)' == 'Windows_NT' And !Exists('$(ToupCamDll)')" Text="Не найден $(ToupCamDll): камера ToupTek работать не будет." />
+  </Target>
+</Project>
