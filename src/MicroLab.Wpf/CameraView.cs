@@ -5,30 +5,34 @@ using System.Windows.Media;
 
 namespace MicroLab.Wpf;
 
-/// <summary>Элемент для показа видео: <c>&lt;wpf:CameraView Presenter="{Binding Presenter}"/&gt;</c>.</summary>
+/// <summary>Элемент для показа видео с масштабированием колесом мыши.</summary>
 public sealed class CameraView : Border
 {
     public static readonly DependencyProperty PresenterProperty = DependencyProperty.Register(
         nameof(Presenter), typeof(FramePresenter), typeof(CameraView),
         new PropertyMetadata(null, (d, e) => ((CameraView)d).Bind((FramePresenter?)e.NewValue)));
 
-    private readonly Image _image = new() { Stretch = Stretch.Uniform };
+    private readonly ZoomImageView _zoomImage = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        VerticalAlignment = VerticalAlignment.Stretch,
+    };
     private readonly TextBlock _placeholder = new()
     {
         Text = "Нет изображения",
         Foreground = Brushes.Gray,
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
+        IsHitTestVisible = false,
     };
 
     public CameraView()
     {
         Background = new SolidColorBrush(Color.FromRgb(17, 17, 17));
         var grid = new Grid();
+        grid.Children.Add(_zoomImage);
         grid.Children.Add(_placeholder);
-        grid.Children.Add(_image);
         Child = grid;
-        RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.Linear);
     }
 
     public FramePresenter? Presenter
@@ -45,8 +49,15 @@ public sealed class CameraView : Border
 
     private void Bind(FramePresenter? p)
     {
-        if (p is null) { BindingOperations.ClearBinding(_image, Image.SourceProperty); return; }
-        _image.SetBinding(Image.SourceProperty, new Binding(nameof(FramePresenter.Source)) { Source = p });
+        if (p is null)
+        {
+            BindingOperations.ClearBinding(_zoomImage, ZoomImageView.SourceProperty);
+            BindingOperations.ClearBinding(_placeholder, VisibilityProperty);
+            return;
+        }
+
+        _zoomImage.SetBinding(ZoomImageView.SourceProperty,
+            new Binding(nameof(FramePresenter.Source)) { Source = p });
         _placeholder.SetBinding(VisibilityProperty, new Binding(nameof(FramePresenter.Source))
         {
             Source = p,

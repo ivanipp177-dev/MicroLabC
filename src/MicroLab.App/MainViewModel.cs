@@ -1,6 +1,7 @@
 using System.IO;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -20,6 +21,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly CaptureSession _session;
     private readonly DispatcherTimer _timer;
+    private const double ExposureSliderCurve = 1.7;
     private bool _syncing;
 
     public MainViewModel(CaptureSession session)
@@ -27,6 +29,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _session = session;
         _session.CameraFaulted += OnCameraFaulted;
         Presenter = new FramePresenter();
+        WorkspaceTabs = [new LivePreviewTab()];
+        _selectedWorkspaceTab = WorkspaceTabs[0];
         Codecs = [.. Enum.GetValues<VideoCodec>().Select(c => new CodecItem(c, c.DisplayName()))];
         _selectedCodec = Codecs.First(c => c.Codec == session.Settings.Codec);
         _outputDirectory = session.Settings.OutputDirectory;
@@ -38,12 +42,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     public FramePresenter Presenter { get; }
+    public ObservableCollection<WorkspaceTab> WorkspaceTabs { get; } = [];
     public ObservableCollection<CameraInfo> Cameras { get; } = [];
     public ObservableCollection<Resolution> Resolutions { get; } = [];
     public IReadOnlyList<CodecItem> Codecs { get; }
 
     [ObservableProperty] private CameraInfo? _selectedCamera;
     [ObservableProperty] private Resolution? _selectedResolution;
+    [ObservableProperty] private WorkspaceTab? _selectedWorkspaceTab;
     [ObservableProperty] private CodecItem _selectedCodec;
     [ObservableProperty] private string _outputDirectory;
     [ObservableProperty] private string _fpsText = "0";
@@ -54,6 +60,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private bool _autoExposure;
     [ObservableProperty] private double _exposureMs;
+    [ObservableProperty] private double _exposureSliderValue;
     [ObservableProperty] private double _exposureMinMs;
     [ObservableProperty] private double _exposureMaxMs = 1000;
     [ObservableProperty] private double _gain = 100;
@@ -61,11 +68,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private double _gainMax = 100;
     [ObservableProperty] private bool _gainSupported;
     [ObservableProperty] private bool _whiteBalanceSupported;
+    [ObservableProperty] private bool _whiteBalanceChecked;
 
     public bool IsOpen => _session.Camera is not null;
     public bool IsRecording => _session.IsRecording;
     public bool CanChangeResolution => IsOpen && !IsRecording;
     public string RecordButtonText => IsRecording ? "Остановить запись" : "Начать запись";
+    public string ExposureDisplayText => FormatExposure(ExposureMs);
+    public bool IsSnapshotSelected => SelectedWorkspaceTab is SnapshotTab;
+    public string SelectedImageInfo => SelectedWorkspaceTab is SnapshotTab snapshot
+        ? $"{Path.GetFileName(snapshot.Path)}    {snapshot.Image.PixelWidth} × {snapshot.Image.PixelHeight} px    {snapshot.ZoomFactor:P1}"
+        : "";
 
     private void NotifyState()
     {
@@ -77,7 +90,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         CloseCommand.NotifyCanExecuteChanged();
         ToggleRecordCommand.NotifyCanExecuteChanged();
         SnapshotCommand.NotifyCanExecuteChanged();
-        WhiteBalanceCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
@@ -97,27 +109,53 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OpenCommand.NotifyCanExecuteChanged();
     }
 
-    partial void OnSelectedCameraChanged(CameraInfo? value) => OpenCommand.NotifyCanExecuteChanged();
+    partial void OnSelectedCameraChanged(CameraInfo? value)
+    {
+        OpenCommand.NotifyCanExecuteChanged();
+        if (value is not null && !IsRecording)
+            OpenCommand.Execute(null);
+    }
+
+    partial void OnSelectedWorkspaceTabChanged(WorkspaceTab? value)
+    {
+        OnPropertyChanged(nameof(IsSnapshotSelected));
+        OnPropertyChanged(nameof(SelectedImageInfo));
+    }
 
     private bool CanOpen() => SelectedCamera is not null && !IsRecording;
 
     [RelayCommand(CanExecute = nameof(CanOpen))]
     private void Open()
     {
+        if (SelectedCamera is not { } selected) return;
+
         Presenter.Attach(null);
-        var cam = _session.Open(SelectedCamera!);
-        Presenter.Attach(cam);
-        _syncing = true;
-        Resolutions.Clear();
-        foreach (var r in _session.Resolutions) Resolutions.Add(r);
-        SelectedResolution = cam.CurrentResolution;
-        _syncing = false;
-        Warning = _session.MinResolutionSupported
-            ? (Ffmpeg.IsAvailable ? null : Warning)
-            : $"Камера не поддерживает {_session.Settings.MinWidth}x{_session.Settings.MinHeight}; показаны все разрешения.";
-        cam.ExposureChanged += (_, _) => App.Current.Dispatcher.BeginInvoke(LoadControls);
-        LoadControls();
-        Status = $"Открыта: {cam.Info.Name}";
+        try
+        {
+            var cam = _session.Open(selected);
+            Presenter.Attach(cam);
+            _syncing = true;
+            Resolutions.Clear();
+            foreach (var r in _session.Resolutions) Resolutions.Add(r);
+            SelectedResolution = cam.CurrentResolution;
+            _syncing = false;
+            Warning = _session.MinResolutionSupported
+                ? (Ffmpeg.IsAvailable ? null : Warning)
+                : $"Камера не поддерживает {_session.Settings.MinWidth}x{_session.Settings.MinHeight}; показаны все разрешения.";
+            cam.ExposureChanged += (_, _) => App.Current.Dispatcher.BeginInvoke(LoadControls);
+            LoadControls();
+            Status = $"Открыта: {cam.Info.Name}";
+        }
+        catch (Exception ex)
+        {
+            _syncing = false;
+            Presenter.Attach(null);
+            _session.Close();
+            Resolutions.Clear();
+            SelectedResolution = null;
+            Status = $"Не удалось открыть камеру «{selected.Name}»";
+            Warning = "Ошибка подключения к камере: " + ex.Message;
+        }
         NotifyState();
     }
 
@@ -152,13 +190,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ExposureMinMs = min / 1000.0;
             ExposureMaxMs = Math.Min(max / 1000.0, 2000);
             ExposureMs = c.ExposureTimeUs / 1000.0;
+            ExposureSliderValue = ExposureToSlider(ExposureMs, ExposureMinMs, ExposureMaxMs);
             AutoExposure = c.AutoExposure;
             GainSupported = c.GainRange is not null;
             if (c.GainRange is { } g) { GainMin = g.Min; GainMax = g.Max; Gain = c.Gain; }
             WhiteBalanceSupported = c.SupportsWhiteBalance;
+            WhiteBalanceChecked = false;
         }
         finally { _syncing = false; }
-        WhiteBalanceCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnAutoExposureChanged(bool value)
@@ -167,10 +206,52 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         c.AutoExposure = value;
     }
 
+    partial void OnExposureSliderValueChanged(double value)
+    {
+        if (_syncing) return;
+        ExposureMs = SliderToExposure(value, ExposureMinMs, ExposureMaxMs);
+    }
+
     partial void OnExposureMsChanged(double value)
     {
+        OnPropertyChanged(nameof(ExposureDisplayText));
         if (_syncing || AutoExposure || _session.Camera?.Controls is not { } c) return;
         c.ExposureTimeUs = (uint)Math.Max(1, value * 1000);
+    }
+
+    private static double SliderToExposure(double sliderValue, double minMs, double maxMs)
+    {
+        minMs = Math.Max(minMs, 0.001);
+        if (maxMs <= minMs) return minMs;
+        double position = Math.Clamp(sliderValue / 100.0, 0, 1);
+        double logPosition = Math.Pow(position, ExposureSliderCurve);
+        return minMs * Math.Pow(maxMs / minMs, logPosition);
+    }
+
+    private static double ExposureToSlider(double exposureMs, double minMs, double maxMs)
+    {
+        minMs = Math.Max(minMs, 0.001);
+        if (maxMs <= minMs) return 0;
+        double logPosition = Math.Log(Math.Clamp(exposureMs, minMs, maxMs) / minMs)
+            / Math.Log(maxMs / minMs);
+        return 100.0 * Math.Pow(Math.Clamp(logPosition, 0, 1), 1.0 / ExposureSliderCurve);
+    }
+
+    private static string FormatExposure(double milliseconds)
+    {
+        if (milliseconds >= 20)
+            return (Math.Round(milliseconds / 10.0, MidpointRounding.AwayFromZero) * 10)
+                .ToString("0", System.Globalization.CultureInfo.CurrentCulture);
+        if (milliseconds >= 1)
+            return Math.Round(milliseconds, MidpointRounding.AwayFromZero)
+                .ToString("0", System.Globalization.CultureInfo.CurrentCulture);
+        return milliseconds.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture);
+    }
+
+    partial void OnWhiteBalanceCheckedChanged(bool value)
+    {
+        if (!_syncing && value && _session.Camera?.Controls is { SupportsWhiteBalance: true } controls)
+            controls.WhiteBalanceOnce();
     }
 
     partial void OnGainChanged(double value)
@@ -178,11 +259,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (_syncing || _session.Camera?.Controls is not { } c || !GainSupported) return;
         c.Gain = (ushort)Math.Round(value);
     }
-
-    private bool CanWhiteBalance() => IsOpen && WhiteBalanceSupported;
-
-    [RelayCommand(CanExecute = nameof(CanWhiteBalance))]
-    private void WhiteBalance() => _session.Camera?.Controls?.WhiteBalanceOnce();
 
     private bool CanRecord() => IsOpen && (IsRecording || Ffmpeg.IsAvailable);
 
@@ -207,11 +283,97 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool CanSnapshot() => IsOpen;
 
     [RelayCommand(CanExecute = nameof(CanSnapshot))]
-    private void Snapshot()
+    private void Snapshot() => SaveCurrentFrame();
+
+    public void OpenImage(string path)
+    {
+        var image = LoadImage(path);
+        var tab = new SnapshotTab(path, image);
+        tab.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SnapshotTab.ZoomFactor) && ReferenceEquals(SelectedWorkspaceTab, tab))
+                OnPropertyChanged(nameof(SelectedImageInfo));
+        };
+        WorkspaceTabs.Add(tab);
+        SelectedWorkspaceTab = tab;
+        Status = "Открыто: " + Path.GetFileName(path);
+    }
+
+    public string SaveSelected(string? targetPath = null)
+    {
+        if (SelectedWorkspaceTab is SnapshotTab snapshot)
+            return SaveSnapshot(snapshot, targetPath);
+        if (SelectedWorkspaceTab is LivePreviewTab)
+            return SaveCurrentFrame(targetPath);
+        throw new InvalidOperationException("Нет активной вкладки для сохранения.");
+    }
+
+    private string SaveCurrentFrame(string? targetPath = null)
     {
         ApplySettings();
-        var path = _session.Snapshot();
-        Status = "Снимок: " + path;
+        string path;
+        if (string.IsNullOrWhiteSpace(targetPath))
+        {
+            path = _session.Snapshot();
+        }
+        else
+        {
+            var frame = _session.Camera?.LatestFrame ?? throw new InvalidOperationException("Нет кадра для сохранения.");
+            path = Path.GetFullPath(targetPath);
+            PngWriter.Save(frame, path);
+        }
+
+        OpenImage(path);
+        Status = "Снимок сохранён: " + Path.GetFileName(path);
+        return path;
+    }
+
+    private string SaveSnapshot(SnapshotTab snapshot, string? targetPath)
+    {
+        string path = Path.GetFullPath(targetPath ?? snapshot.Path);
+        SaveBitmap(snapshot.Image, path);
+        if (!string.Equals(Path.GetFullPath(snapshot.Path), path, StringComparison.OrdinalIgnoreCase))
+            OpenImage(path);
+        else
+            Status = "Снимок сохранён: " + Path.GetFileName(path);
+        return path;
+    }
+
+    private static BitmapImage LoadImage(string path)
+    {
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.UriSource = new Uri(Path.GetFullPath(path));
+        image.EndInit();
+        image.Freeze();
+        return image;
+    }
+
+    private static void SaveBitmap(BitmapSource image, string path)
+    {
+        string extension = Path.GetExtension(path).ToLowerInvariant();
+        BitmapEncoder encoder = extension switch
+        {
+            ".jpg" or ".jpeg" => new JpegBitmapEncoder(),
+            ".bmp" => new BmpBitmapEncoder(),
+            ".tif" or ".tiff" => new TiffBitmapEncoder(),
+            _ => new PngBitmapEncoder(),
+        };
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        encoder.Save(stream);
+    }
+
+    [RelayCommand]
+    private void CloseSnapshotTab(WorkspaceTab? tab)
+    {
+        if (tab is not SnapshotTab || !WorkspaceTabs.Contains(tab)) return;
+        int index = WorkspaceTabs.IndexOf(tab);
+        WorkspaceTabs.Remove(tab);
+        if (ReferenceEquals(SelectedWorkspaceTab, tab))
+            SelectedWorkspaceTab = WorkspaceTabs[Math.Clamp(index - 1, 0, WorkspaceTabs.Count - 1)];
     }
 
     [RelayCommand]
