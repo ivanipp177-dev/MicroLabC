@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -14,6 +15,12 @@ public sealed class CameraView : Border
     public static readonly DependencyProperty ViewportRectProperty = DependencyProperty.Register(
         nameof(ViewportRect), typeof(Rect), typeof(CameraView),
         new FrameworkPropertyMetadata(new Rect(0, 0, 1, 1)));
+    public static readonly DependencyProperty LineMeasurementsProperty = DependencyProperty.Register(
+        nameof(LineMeasurements), typeof(ObservableCollection<LineMeasurement>), typeof(CameraView));
+    public static readonly DependencyProperty IsLineMeasurementModeProperty = DependencyProperty.Register(
+        nameof(IsLineMeasurementMode), typeof(bool), typeof(CameraView));
+    public static readonly DependencyProperty MicrometersPerPixelProperty = DependencyProperty.Register(
+        nameof(MicrometersPerPixel), typeof(double), typeof(CameraView));
 
     private readonly ZoomImageView _zoomImage = new()
     {
@@ -38,6 +45,12 @@ public sealed class CameraView : Border
         Child = grid;
         _zoomImage.SetBinding(ZoomImageView.ViewportRectProperty,
             new Binding(nameof(ViewportRect)) { Source = this, Mode = BindingMode.TwoWay });
+        _zoomImage.SetBinding(ZoomImageView.LineMeasurementsProperty,
+            new Binding(nameof(LineMeasurements)) { Source = this });
+        _zoomImage.SetBinding(ZoomImageView.IsLineMeasurementModeProperty,
+            new Binding(nameof(IsLineMeasurementMode)) { Source = this });
+        _zoomImage.SetBinding(ZoomImageView.MicrometersPerPixelProperty,
+            new Binding(nameof(MicrometersPerPixel)) { Source = this });
     }
 
     public FramePresenter? Presenter
@@ -50,6 +63,24 @@ public sealed class CameraView : Border
     {
         get => (Rect)GetValue(ViewportRectProperty);
         set => SetValue(ViewportRectProperty, value);
+    }
+
+    public ObservableCollection<LineMeasurement>? LineMeasurements
+    {
+        get => (ObservableCollection<LineMeasurement>?)GetValue(LineMeasurementsProperty);
+        set => SetValue(LineMeasurementsProperty, value);
+    }
+
+    public bool IsLineMeasurementMode
+    {
+        get => (bool)GetValue(IsLineMeasurementModeProperty);
+        set => SetValue(IsLineMeasurementModeProperty, value);
+    }
+
+    public double MicrometersPerPixel
+    {
+        get => (double)GetValue(MicrometersPerPixelProperty);
+        set => SetValue(MicrometersPerPixelProperty, value);
     }
 
     public string PlaceholderText

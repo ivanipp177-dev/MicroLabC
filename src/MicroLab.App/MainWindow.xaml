@@ -7,6 +7,41 @@
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <local:ObjectiveMagnificationConverter x:Key="ObjectiveMagnificationConverter"/>
+        <Style x:Key="ObjectiveSelectorStyle" TargetType="RadioButton">
+            <Setter Property="Width" Value="42"/>
+            <Setter Property="Height" Value="42"/>
+            <Setter Property="Margin" Value="2"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="SelectorBorder" Background="#FFF3F4F6" BorderBrush="#FFB8BEC5"
+                                BorderThickness="1" CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="SelectorBorder" Property="Background" Value="#FFE8F2FC"/>
+                                <Setter TargetName="SelectorBorder" Property="BorderBrush" Value="#FF367FB5"/>
+                                <Setter TargetName="SelectorBorder" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="SelectorBorder" Property="BorderBrush" Value="#FF367FB5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <DataTemplate x:Key="PanelSectionHeaderTemplate">
+            <Border Background="#FFE8F0FA" BorderBrush="#FFB8CBE2" BorderThickness="0,0,0,1"
+                    CornerRadius="3" Padding="8,5" HorizontalAlignment="Stretch">
+                <TextBlock Text="{Binding}" Foreground="#FF23466B" FontWeight="SemiBold"/>
+            </Border>
+        </DataTemplate>
         <DataTemplate x:Key="WorkspaceTabHeaderTemplate">
             <DockPanel LastChildFill="True">
                 <Button DockPanel.Dock="Right" Content="×" Width="20" Height="20" Padding="0"
@@ -20,13 +55,25 @@
         <DataTemplate DataType="{x:Type local:LivePreviewTab}">
             <wpf:CameraView HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                             Presenter="{Binding DataContext.Presenter, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                            ViewportRect="{Binding ViewportRect, Mode=TwoWay}"/>
+                            ViewportRect="{Binding ViewportRect, Mode=TwoWay}"
+                            LineMeasurements="{Binding LineMeasurements}"
+                            IsLineMeasurementMode="{Binding DataContext.IsLineMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                            MicrometersPerPixel="{Binding DataContext.CurrentMicrometersPerPixel, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"/>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:SnapshotTab}">
             <wpf:ZoomImageView HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                Source="{Binding DisplayImage}" ZoomFactor="{Binding ZoomFactor, Mode=OneWayToSource}"
                                ViewportRect="{Binding ViewportRect, Mode=OneWayToSource}"
+                               LineMeasurements="{Binding LineMeasurements}"
+                               IsLineMeasurementMode="{Binding DataContext.IsLineMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                               MicrometersPerPixel="{Binding DataContext.CurrentMicrometersPerPixel, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
                                Background="#17191C"/>
+        </DataTemplate>
+        <DataTemplate x:Key="RecordIconTemplate">
+            <Ellipse Width="13" Height="13" Fill="#FFE53935"/>
+        </DataTemplate>
+        <DataTemplate x:Key="StopIconTemplate">
+            <Rectangle Width="12" Height="12" Fill="#FFE53935"/>
         </DataTemplate>
     </Window.Resources>
     <DockPanel>
@@ -62,13 +109,7 @@
                 <MenuItem Header="Выход" Click="Exit_Click"/>
             </MenuItem>
             <MenuItem Header="Настройки">
-                <MenuItem Header="Камера">
-                    <MenuItem Header="Параметры..." Click="CameraSettings_Click"/>
-                    <Separator/>
-                    <MenuItem Header="Обновить список камер" Command="{Binding RefreshCamerasCommand}"/>
-                    <MenuItem Header="Открыть выбранную камеру" Command="{Binding OpenCommand}"/>
-                    <MenuItem Header="Закрыть камеру" Command="{Binding CloseCommand}"/>
-                </MenuItem>
+                <MenuItem Header="Камера..." Click="CameraSettings_Click"/>
                 <MenuItem Header="Файлы..." Click="FilesSettings_Click"/>
                 <MenuItem Header="Папка видеозаписей..." Click="SettingsFolders_Click"/>
                 <MenuItem Header="Калибровка..." Click="Calibration_Click"/>
@@ -90,18 +131,89 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
-                <GroupBox Grid.Row="0" Header="Предпросмотр" Margin="8,8,8,4">
-                    <Border Height="130" Background="#FF171717" BorderBrush="#FF777777" BorderThickness="1">
-                        <local:ViewportThumbnail Source="{Binding MiniPreviewSource}"
-                                                 ViewportRect="{Binding MiniViewportRect}"
-                                                 HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-                    </Border>
+                <GroupBox Grid.Row="0" Header="Предпросмотр"
+                          HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}" Margin="8,8,8,4">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8">
+                            <RadioButton Content="4×" GroupName="MainObjective"
+                                         IsChecked="{Binding CurrentObjectiveMagnification, Converter={StaticResource ObjectiveMagnificationConverter}, ConverterParameter=4, Mode=TwoWay}"
+                                         Style="{StaticResource ObjectiveSelectorStyle}"/>
+                            <RadioButton Content="10×" GroupName="MainObjective"
+                                         IsChecked="{Binding CurrentObjectiveMagnification, Converter={StaticResource ObjectiveMagnificationConverter}, ConverterParameter=10, Mode=TwoWay}"
+                                         Style="{StaticResource ObjectiveSelectorStyle}"/>
+                            <RadioButton Content="20×" GroupName="MainObjective"
+                                         IsChecked="{Binding CurrentObjectiveMagnification, Converter={StaticResource ObjectiveMagnificationConverter}, ConverterParameter=20, Mode=TwoWay}"
+                                         Style="{StaticResource ObjectiveSelectorStyle}"/>
+                            <RadioButton Content="40×" GroupName="MainObjective"
+                                         IsChecked="{Binding CurrentObjectiveMagnification, Converter={StaticResource ObjectiveMagnificationConverter}, ConverterParameter=40, Mode=TwoWay}"
+                                         Style="{StaticResource ObjectiveSelectorStyle}"/>
+                            <RadioButton Content="100×" GroupName="MainObjective"
+                                         IsChecked="{Binding CurrentObjectiveMagnification, Converter={StaticResource ObjectiveMagnificationConverter}, ConverterParameter=100, Mode=TwoWay}"
+                                         Style="{StaticResource ObjectiveSelectorStyle}"/>
+                        </StackPanel>
+                        <Border Height="130" Background="#FF171717" BorderBrush="#FF777777" BorderThickness="1">
+                            <local:ViewportThumbnail Source="{Binding MiniPreviewSource}"
+                                                     ViewportRect="{Binding MiniViewportRect}"
+                                                     HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSnapshotSelected}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <Button Command="{Binding SnapshotCommand}" MinWidth="105" Padding="10,6" Margin="0,0,8,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="19" Height="19" Margin="0,0,7,0">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Data="M3,8 H7 L9,5 H15 L17,8 H21 V19 H3 Z"
+                                                      Stroke="#FF303030" StrokeThickness="2" Fill="Transparent"/>
+                                                <Ellipse Canvas.Left="8" Canvas.Top="10" Width="8" Height="8"
+                                                         Stroke="#FF303030" StrokeThickness="2"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                        <TextBlock Text="Фото" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Command="{Binding ToggleRecordCommand}" MinWidth="105" Padding="10,6">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ContentControl Content="{Binding IsRecording}" Width="18" Height="18" Margin="0,0,7,0">
+                                            <ContentControl.Style>
+                                                <Style TargetType="ContentControl">
+                                                    <Setter Property="ContentTemplate" Value="{StaticResource RecordIconTemplate}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsRecording}" Value="True">
+                                                            <Setter Property="ContentTemplate" Value="{StaticResource StopIconTemplate}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ContentControl.Style>
+                                        </ContentControl>
+                                        <TextBlock Text="Видео" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
+                                        Visibility="{Binding IsSnapshotSelected, Converter={StaticResource BoolToVis}}">
+                                <Button Content="Сохранить" Click="Save_Click" MinWidth="105" Padding="8,6" Margin="0,0,8,0"/>
+                                <Button Content="Сохранить как" Click="SaveAs_Click" MinWidth="115" Padding="8,6"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
                 </GroupBox>
 
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="8,4,8,8">
-                        <Expander Header="Камера" IsExpanded="True" Margin="0,0,0,6">
+                        <Expander Header="Камера" HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}"
+                                  IsExpanded="True" Margin="0,0,0,6">
                             <StackPanel Margin="8,4,8,8">
+                                <TextBlock Text="Камера"/>
                                 <ComboBox ItemsSource="{Binding Cameras}" SelectedItem="{Binding SelectedCamera}"
                                           IsEnabled="{Binding IsRecording, Converter={x:Static local:InvertBool.Instance}}"/>
                                 <TextBlock Text="Разрешение" Margin="0,6,0,2"/>
@@ -110,7 +222,8 @@
                             </StackPanel>
                         </Expander>
 
-                        <Expander Header="Изображение" IsExpanded="False" Margin="0,0,0,6">
+                        <Expander Header="Изображение" HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}"
+                                  IsExpanded="False" Margin="0,0,0,6">
                             <StackPanel Margin="8,4,8,8" IsEnabled="{Binding IsOpen}">
                                 <CheckBox Content="Автоэкспозиция" IsChecked="{Binding AutoExposure}"/>
                                 <TextBlock Margin="0,6,0,0">
@@ -131,7 +244,8 @@
                             </StackPanel>
                         </Expander>
 
-                        <Expander Header="Настройка цвета" IsExpanded="False" Margin="0,0,0,6"
+                        <Expander Header="Настройка цвета" HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}"
+                                  IsExpanded="False" Margin="0,0,0,6"
                                   ToolTip="Коррекция отображения предпросмотра; сохраняемые снимки и видео не изменяются.">
                             <StackPanel Margin="8,4,8,8">
                                 <TextBlock Text="{Binding ToneLabel}"/>
@@ -148,7 +262,25 @@
                             </StackPanel>
                         </Expander>
 
-                        <Expander Header="Запись" IsExpanded="False" Margin="0,0,0,6">
+                        <Expander Header="Измерения" HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}"
+                                  IsExpanded="False" Margin="0,0,0,6">
+                            <UniformGrid Columns="2" Margin="8,8,8,10">
+                                <ToggleButton Content="Линия" Margin="2" Padding="8,6"
+                                              IsChecked="{Binding IsLineMeasurementMode, Mode=TwoWay}"
+                                              IsEnabled="{Binding CanMeasureLine}"
+                                              ToolTip="{Binding LineMeasurementToolTip}"
+                                              ToolTipService.ShowOnDisabled="True"/>
+                                <Button Content="Окружность" Margin="2" Padding="8,6" IsEnabled="False"
+                                        ToolTip="Измерение окружности — будет реализовано позже."/>
+                                <Button Content="Эллипс" Margin="2" Padding="8,6" IsEnabled="False"
+                                        ToolTip="Измерение эллипса — будет реализовано позже."/>
+                                <Button Content="Произвольный контур" Margin="2" Padding="8,6" IsEnabled="False"
+                                        ToolTip="Измерение по произвольному контуру — будет реализовано позже."/>
+                            </UniformGrid>
+                        </Expander>
+
+                        <Expander Header="Запись" HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}"
+                                  IsExpanded="False" Margin="0,0,0,6">
                             <StackPanel Margin="8,4,8,8">
                                 <TextBlock Text="Кодек"/>
                                 <ComboBox ItemsSource="{Binding Codecs}" SelectedItem="{Binding SelectedCodec}"
@@ -162,9 +294,6 @@
                                     <TextBox Text="{Binding OutputDirectory, UpdateSourceTrigger=PropertyChanged}"/>
                                 </DockPanel>
                                 <Button Content="Открыть папку" Command="{Binding OpenFolderCommand}" Margin="0,4,0,0"/>
-                                <Button Content="{Binding RecordButtonText}" Command="{Binding ToggleRecordCommand}"
-                                        FontWeight="Bold" Margin="0,10,0,2" Padding="8,8"/>
-                                <Button Content="Снимок" Command="{Binding SnapshotCommand}"/>
                                 <TextBlock Text="{Binding RecordInfo}" Foreground="#C00000" TextWrapping="Wrap" Margin="0,4,0,0"
                                            Visibility="{Binding IsRecording, Converter={StaticResource BoolToVis}}"/>
                             </StackPanel>

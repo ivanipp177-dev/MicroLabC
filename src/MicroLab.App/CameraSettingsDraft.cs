@@ -12,15 +12,15 @@ public sealed partial class CameraSettingsDraft : ObservableObject
     public CameraSettingsDraft(
         IReadOnlyList<CameraInfo> cameras,
         CameraInfo? selectedCamera,
-        bool canChangeCamera,
-        bool canChangeVideo,
+        bool isCameraOpen,
+        bool isRecording,
         Resolution? videoResolution,
         Resolution? photoResolution,
         bool autoExposureOnStartup)
     {
-        Cameras = cameras;
-        CanChangeCamera = canChangeCamera;
-        CanChangeVideo = canChangeVideo;
+        foreach (var camera in cameras) Cameras.Add(camera);
+        IsCameraOpen = isCameraOpen;
+        IsRecording = isRecording;
         _savedVideoResolution = videoResolution;
         _savedPhotoResolution = photoResolution;
         _autoExposureOnStartup = autoExposureOnStartup;
@@ -28,11 +28,16 @@ public sealed partial class CameraSettingsDraft : ObservableObject
         UpdateResolutions(selectedCamera, videoResolution, photoResolution);
     }
 
-    public IReadOnlyList<CameraInfo> Cameras { get; }
+    public ObservableCollection<CameraInfo> Cameras { get; } = [];
     public ObservableCollection<Resolution> Resolutions { get; } = [];
-    public bool CanChangeCamera { get; }
-    public bool CanChangeVideo { get; }
+    public bool IsCameraOpen { get; private set; }
+    public bool IsRecording { get; private set; }
+    public bool CanChangeCamera => !IsRecording;
+    public bool CanChangeVideo => !IsRecording;
     public bool CanChangePhoto => SelectedCamera is not null && Resolutions.Count > 0;
+    public bool CanOpenCamera => SelectedCamera is not null && !IsRecording;
+    public bool CanCloseCamera => IsCameraOpen;
+    public bool CanRefreshCameras => !IsRecording;
 
     [ObservableProperty] private CameraInfo? _selectedCamera;
     [ObservableProperty] private Resolution? _videoResolution;
@@ -43,6 +48,31 @@ public sealed partial class CameraSettingsDraft : ObservableObject
     {
         UpdateResolutions(value, _savedVideoResolution, _savedPhotoResolution);
         OnPropertyChanged(nameof(CanChangePhoto));
+        OnPropertyChanged(nameof(CanOpenCamera));
+    }
+
+    public void UpdateCameras(IReadOnlyList<CameraInfo> cameras, CameraInfo? selectedCamera)
+    {
+        Cameras.Clear();
+        foreach (var camera in cameras) Cameras.Add(camera);
+        SelectedCamera = selectedCamera is null
+            ? null
+            : Cameras.FirstOrDefault(camera => SameCamera(camera, selectedCamera));
+        OnPropertyChanged(nameof(CanChangePhoto));
+        OnPropertyChanged(nameof(CanOpenCamera));
+    }
+
+    public void UpdateCameraState(bool isOpen, bool isRecording)
+    {
+        IsCameraOpen = isOpen;
+        IsRecording = isRecording;
+        OnPropertyChanged(nameof(IsCameraOpen));
+        OnPropertyChanged(nameof(IsRecording));
+        OnPropertyChanged(nameof(CanChangeCamera));
+        OnPropertyChanged(nameof(CanChangeVideo));
+        OnPropertyChanged(nameof(CanOpenCamera));
+        OnPropertyChanged(nameof(CanCloseCamera));
+        OnPropertyChanged(nameof(CanRefreshCameras));
     }
 
     private void UpdateResolutions(CameraInfo? camera, Resolution? preferredVideo, Resolution? preferredPhoto)
@@ -66,4 +96,7 @@ public sealed partial class CameraSettingsDraft : ObservableObject
         VideoResolution = Find(preferredVideo) ?? defaultVideo;
         PhotoResolution = Find(preferredPhoto) ?? VideoResolution;
     }
+
+    private static bool SameCamera(CameraInfo left, CameraInfo right) =>
+        left.Provider == right.Provider && left.Id == right.Id;
 }

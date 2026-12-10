@@ -1,3 +1,6 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -20,6 +23,15 @@ public sealed class ZoomImageView : Border
     public static readonly DependencyProperty ViewportRectProperty = DependencyProperty.Register(
         nameof(ViewportRect), typeof(Rect), typeof(ZoomImageView),
         new FrameworkPropertyMetadata(new Rect(0, 0, 1, 1)));
+    public static readonly DependencyProperty LineMeasurementsProperty = DependencyProperty.Register(
+        nameof(LineMeasurements), typeof(ObservableCollection<LineMeasurement>), typeof(ZoomImageView),
+        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).SetLineMeasurements(
+            (ObservableCollection<LineMeasurement>?)e.OldValue, (ObservableCollection<LineMeasurement>?)e.NewValue)));
+    public static readonly DependencyProperty IsLineMeasurementModeProperty = DependencyProperty.Register(
+        nameof(IsLineMeasurementMode), typeof(bool), typeof(ZoomImageView),
+        new PropertyMetadata(false, (d, e) => ((ZoomImageView)d).UpdateMeasurementCursor()));
+    public static readonly DependencyProperty MicrometersPerPixelProperty = DependencyProperty.Register(
+        nameof(MicrometersPerPixel), typeof(double), typeof(ZoomImageView), new PropertyMetadata(0d));
 
     private const double ZoomStep = 1.2;
     private const double MaxZoomFactor = 64;
@@ -53,6 +65,12 @@ public sealed class ZoomImageView : Border
     private double _offsetY;
     private Size _lastViewportSize;
     private bool _isPanning;
+    private bool _isDrawingLine;
+    private bool _isDraggingLineEndpoint;
+    private int _draggedLineIndex = -1;
+    private bool _draggingStartEndpoint;
+    private Point _lineStartImage;
+    private Point _lineEndImage;
     private Point _lastPanPoint;
 
     public ZoomImageView()
@@ -90,6 +108,40 @@ public sealed class ZoomImageView : Border
     {
         get => (Rect)GetValue(ViewportRectProperty);
         set => SetValue(ViewportRectProperty, value);
+    }
+
+    public ObservableCollection<LineMeasurement>? LineMeasurements
+    {
+        get => (ObservableCollection<LineMeasurement>?)GetValue(LineMeasurementsProperty);
+        set => SetValue(LineMeasurementsProperty, value);
+    }
+
+    public bool IsLineMeasurementMode
+    {
+        get => (bool)GetValue(IsLineMeasurementModeProperty);
+        set => SetValue(IsLineMeasurementModeProperty, value);
+    }
+
+    public double MicrometersPerPixel
+    {
+        get => (double)GetValue(MicrometersPerPixelProperty);
+        set => SetValue(MicrometersPerPixelProperty, value);
+    }
+
+    private void SetLineMeasurements(ObservableCollection<LineMeasurement>? oldValue, ObservableCollection<LineMeasurement>? newValue)
+    {
+        if (oldValue is not null) oldValue.CollectionChanged -= OnLineMeasurementsChanged;
+        if (newValue is not null) newValue.CollectionChanged += OnLineMeasurementsChanged;
+        InvalidateVisual();
+    }
+
+    private void OnLineMeasurementsChanged(object? sender, NotifyCollectionChangedEventArgs e) => InvalidateVisual();
+
+    private void UpdateMeasurementCursor()
+    {
+        if (!_isDrawingLine && !_isDraggingLineEndpoint)
+            Cursor = IsLineMeasurementMode ? Cursors.Cross : null;
+        InvalidateVisual();
     }
 
     private void PublishZoomFactor()
@@ -148,12 +200,86 @@ public sealed class ZoomImageView : Border
         drawingContext.PushClip(new RectangleGeometry(new Rect(RenderSize)));
         drawingContext.DrawImage(Source,
             new Rect(_offsetX, _offsetY, _imageWidth * _scale, _imageHeight * _scale));
+        if (LineMeasurements is not null)
+        {
+            foreach (var line in LineMeasurements)
+                DrawMeasurement(drawingContext,
+                    new Point(line.StartX * _imageWidth, line.StartY * _imageHeight),
+                    new Point(line.EndX * _imageWidth, line.EndY * _imageHeight),
+                    line.DistanceMicrometers);
+        }
+        if (_isDrawingLine)
+            DrawMeasurement(drawingContext, _lineStartImage, _lineEndImage,
+                (_lineEndImage - _lineStartImage).Length * MicrometersPerPixel);
         drawingContext.Pop();
+    }
+
+    private void DrawMeasurement(DrawingContext context, Point startImage, Point endImage, double distanceMicrometers)
+    {
+        Point start = ImageToView(startImage);
+        Point end = ImageToView(endImage);
+        var linePen = new Pen(new SolidColorBrush(Color.FromRgb(255, 193, 7)), 2.2);
+        var outline = new Pen(new SolidColorBrush(Color.FromRgb(35, 35, 35)), 1.0);
+        context.DrawLine(linePen, start, end);
+        context.DrawEllipse(Brushes.White, outline, start, 4, 4);
+        context.DrawEllipse(Brushes.White, outline, end, 4, 4);
+
+        string label = $"{FormatTwoSignificantDigits(distanceMicrometers)} мкм";
+        var text = new FormattedText(label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            new Typeface("Segoe UI"), 13, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        Point middle = new((start.X + end.X) / 2, (start.Y + end.Y) / 2);
+        double x = Math.Clamp(middle.X + 9, 2, Math.Max(2, RenderSize.Width - text.Width - 14));
+        double y = middle.Y - text.Height - 8;
+        if (y < 2) y = Math.Min(RenderSize.Height - text.Height - 8, middle.Y + 10);
+        y = Math.Clamp(y, 2, Math.Max(2, RenderSize.Height - text.Height - 8));
+        var labelRect = new Rect(x, y, text.Width + 12, text.Height + 6);
+        context.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(220, 24, 28, 32)), null,
+            labelRect, 4, 4);
+        context.DrawText(text, new Point(x + 6, y + 3));
+    }
+
+    private Point ImageToView(Point imagePoint) =>
+        new(_offsetX + imagePoint.X * _scale, _offsetY + imagePoint.Y * _scale);
+
+    private static string FormatTwoSignificantDigits(double value)
+    {
+        if (!double.IsFinite(value) || value <= 0) return "0";
+        int exponent = (int)Math.Floor(Math.Log10(value));
+        if (exponent >= 2)
+        {
+            double unit = Math.Pow(10, exponent - 1);
+            double roundedInteger = Math.Round(value / unit, MidpointRounding.AwayFromZero) * unit;
+            return roundedInteger.ToString("0", CultureInfo.CurrentCulture);
+        }
+
+        int decimalPlaces = Math.Clamp(1 - exponent, 0, 15);
+        double rounded = Math.Round(value, decimalPlaces, MidpointRounding.AwayFromZero);
+        if (rounded >= Math.Pow(10, exponent + 1))
+        {
+            exponent++;
+            if (exponent >= 2)
+            {
+                double unit = Math.Pow(10, exponent - 1);
+                double roundedInteger = Math.Round(value / unit, MidpointRounding.AwayFromZero) * unit;
+                return roundedInteger.ToString("0", CultureInfo.CurrentCulture);
+            }
+            decimalPlaces = Math.Clamp(1 - exponent, 0, 15);
+            rounded = Math.Round(value, decimalPlaces, MidpointRounding.AwayFromZero);
+        }
+        string format = decimalPlaces == 0 ? "0" : "0." + new string('0', decimalPlaces);
+        return rounded.ToString(format, CultureInfo.CurrentCulture);
     }
 
     private void SetSource(ImageSource? source)
     {
         if (_isPanning) EndPanning();
+        if (_isDrawingLine || _isDraggingLineEndpoint)
+        {
+            _isDrawingLine = false;
+            _isDraggingLineEndpoint = false;
+            _draggedLineIndex = -1;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+        }
         bool preserveZoom = source is BitmapSource bitmapSource
             && bitmapSource.PixelWidth == _imageWidth
             && bitmapSource.PixelHeight == _imageHeight
@@ -238,17 +364,71 @@ public sealed class ZoomImageView : Border
     {
         if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed) return;
         if (_horizontalScrollBar.IsMouseOver || _verticalScrollBar.IsMouseOver) return;
-        if (_imageWidth <= 0 || _imageHeight <= 0 || !CanPan(RenderSize)) return;
-        if (!Mouse.Capture(this, CaptureMode.Element)) return;
+        if (_imageWidth <= 0 || _imageHeight <= 0 || _scale <= 0) return;
 
+        Point viewPoint = e.GetPosition(this);
+        var imageBounds = new Rect(_offsetX, _offsetY, _imageWidth * _scale, _imageHeight * _scale);
+        if (!imageBounds.Contains(viewPoint)) return;
+
+        if (FindEndpointAt(viewPoint) is { } endpoint &&
+            double.IsFinite(MicrometersPerPixel) && MicrometersPerPixel > 0)
+        {
+            if (!Mouse.Capture(this, CaptureMode.Element)) return;
+            _draggedLineIndex = endpoint.Index;
+            _draggingStartEndpoint = endpoint.IsStart;
+            _isDraggingLineEndpoint = true;
+            Cursor = Cursors.SizeAll;
+            e.Handled = true;
+            return;
+        }
+
+        if (IsLineMeasurementMode)
+        {
+            if (!double.IsFinite(MicrometersPerPixel) || MicrometersPerPixel <= 0) return;
+            if (!Mouse.Capture(this, CaptureMode.Element)) return;
+            _lineStartImage = _lineEndImage = ViewToImage(viewPoint);
+            _isDrawingLine = true;
+            Cursor = Cursors.Cross;
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        if (!CanPan(RenderSize) || !Mouse.Capture(this, CaptureMode.Element)) return;
         _isPanning = true;
-        _lastPanPoint = e.GetPosition(this);
+        _lastPanPoint = viewPoint;
         Cursor = Cursors.SizeAll;
         e.Handled = true;
     }
 
     private void OnPreviewMouseMove(object sender, MouseEventArgs e)
     {
+        if (_isDraggingLineEndpoint)
+        {
+            UpdateDraggedEndpoint(e.GetPosition(this));
+            if (Mouse.LeftButton != MouseButtonState.Pressed)
+                EndEndpointDrag();
+            e.Handled = true;
+            return;
+        }
+        if (_isDrawingLine)
+        {
+            if (Mouse.LeftButton != MouseButtonState.Pressed)
+            {
+                CompleteLine();
+                return;
+            }
+            _lineEndImage = ViewToImage(e.GetPosition(this));
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+        if (!_isPanning)
+        {
+            bool overEndpoint = FindEndpointAt(e.GetPosition(this)) is not null;
+            Cursor = overEndpoint ? Cursors.SizeAll : IsLineMeasurementMode ? Cursors.Cross : null;
+            if (IsLineMeasurementMode) return;
+        }
         if (!_isPanning) return;
         if (Mouse.LeftButton != MouseButtonState.Pressed)
         {
@@ -268,21 +448,110 @@ public sealed class ZoomImageView : Border
 
     private void OnPreviewMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left || !_isPanning) return;
+        if (e.ChangedButton != MouseButton.Left) return;
+        if (_isDraggingLineEndpoint)
+        {
+            UpdateDraggedEndpoint(e.GetPosition(this));
+            EndEndpointDrag();
+            e.Handled = true;
+            return;
+        }
+        if (_isDrawingLine)
+        {
+            _lineEndImage = ViewToImage(e.GetPosition(this));
+            CompleteLine();
+            e.Handled = true;
+            return;
+        }
+        if (!_isPanning) return;
         EndPanning();
         e.Handled = true;
+    }
+
+    private (int Index, bool IsStart)? FindEndpointAt(Point viewPoint)
+    {
+        if (LineMeasurements is null) return null;
+        const double hitRadius = 10;
+        for (int i = LineMeasurements.Count - 1; i >= 0; i--)
+        {
+            var line = LineMeasurements[i];
+            Point start = ImageToView(new Point(line.StartX * _imageWidth, line.StartY * _imageHeight));
+            Point end = ImageToView(new Point(line.EndX * _imageWidth, line.EndY * _imageHeight));
+            if ((viewPoint - end).Length <= hitRadius) return (i, false);
+            if ((viewPoint - start).Length <= hitRadius) return (i, true);
+        }
+        return null;
+    }
+
+    private void UpdateDraggedEndpoint(Point viewPoint)
+    {
+        if (LineMeasurements is not { } measurements ||
+            _draggedLineIndex < 0 || _draggedLineIndex >= measurements.Count) return;
+        var line = measurements[_draggedLineIndex];
+        Point movingPoint = ViewToImage(viewPoint);
+        Point start = _draggingStartEndpoint
+            ? movingPoint
+            : new Point(line.StartX * _imageWidth, line.StartY * _imageHeight);
+        Point end = _draggingStartEndpoint
+            ? new Point(line.EndX * _imageWidth, line.EndY * _imageHeight)
+            : movingPoint;
+        measurements[_draggedLineIndex] = line with
+        {
+            StartX = start.X / _imageWidth,
+            StartY = start.Y / _imageHeight,
+            EndX = end.X / _imageWidth,
+            EndY = end.Y / _imageHeight,
+            DistanceMicrometers = (end - start).Length * MicrometersPerPixel,
+        };
+    }
+
+    private void EndEndpointDrag()
+    {
+        _isDraggingLineEndpoint = false;
+        _draggedLineIndex = -1;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        Cursor = IsLineMeasurementMode ? Cursors.Cross : null;
+    }
+
+    private Point ViewToImage(Point viewPoint) => new(
+        Math.Clamp((viewPoint.X - _offsetX) / _scale, 0, _imageWidth),
+        Math.Clamp((viewPoint.Y - _offsetY) / _scale, 0, _imageHeight));
+
+    private void CompleteLine()
+    {
+        if (_isDrawingLine)
+        {
+            double pixelLength = (_lineEndImage - _lineStartImage).Length;
+            if (pixelLength >= 1 && LineMeasurements is { } measurements)
+            {
+                measurements.Add(new LineMeasurement(
+                    _lineStartImage.X / _imageWidth,
+                    _lineStartImage.Y / _imageHeight,
+                    _lineEndImage.X / _imageWidth,
+                    _lineEndImage.Y / _imageHeight,
+                    pixelLength * MicrometersPerPixel));
+            }
+        }
+        _isDrawingLine = false;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        Cursor = IsLineMeasurementMode ? Cursors.Cross : null;
+        InvalidateVisual();
     }
 
     private void OnLostMouseCapture(object sender, MouseEventArgs e)
     {
         _isPanning = false;
-        Cursor = null;
+        _isDrawingLine = false;
+        _isDraggingLineEndpoint = false;
+        _draggedLineIndex = -1;
+        Cursor = IsLineMeasurementMode ? Cursors.Cross : null;
+        InvalidateVisual();
     }
 
     private void EndPanning()
     {
         _isPanning = false;
-        Cursor = null;
+        Cursor = IsLineMeasurementMode ? Cursors.Cross : null;
         if (IsMouseCaptured) ReleaseMouseCapture();
     }
 

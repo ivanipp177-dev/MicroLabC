@@ -31,6 +31,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _session = session;
         _preferences = AppPreferences.Load();
+        _currentObjectiveMagnification = _preferences.CurrentObjectiveMagnification;
         _session.Settings.SnapshotDirectory = _preferences.SessionDirectory;
         _session.Settings.SnapshotPrefix = _preferences.SnapshotPrefix;
         _session.Settings.VideoResolution = _preferences.VideoResolution;
@@ -65,6 +66,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private CameraInfo? _selectedCamera;
     [ObservableProperty] private Resolution? _selectedResolution;
     [ObservableProperty] private WorkspaceTab? _selectedWorkspaceTab;
+    [ObservableProperty] private int _currentObjectiveMagnification = 4;
+    [ObservableProperty] private bool _isLineMeasurementMode;
     [ObservableProperty] private CodecItem _selectedCodec;
     [ObservableProperty] private string _outputDirectory;
     [ObservableProperty] private string _fpsText = "0";
@@ -93,7 +96,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool IsOpen => _session.Camera is not null;
     public bool IsRecording => _session.IsRecording;
     public bool CanChangeResolution => IsOpen && !IsRecording;
-    public string RecordButtonText => IsRecording ? "Остановить запись" : "Начать запись";
     public string ExposureDisplayText => FormatExposure(ExposureMs);
     public string ToneLabel => $"Тон, °: {Tone:0}";
     public string SaturationLabel => $"Насыщенность, %: {Saturation:0}";
@@ -108,17 +110,71 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ? snapshot.DisplayImage
         : Presenter.Source;
     public Rect MiniViewportRect => SelectedWorkspaceTab?.ViewportRect ?? new Rect(0, 0, 1, 1);
+    public double CurrentMicrometersPerPixel
+    {
+        get
+        {
+            if (GetMeasurementImageSize() is not { } size) return 0;
+            return FindMicrometersPerPixel(CurrentObjectiveMagnification, size.Width, size.Height) ?? 0;
+        }
+    }
+    public bool CanMeasureLine => CurrentMicrometersPerPixel > 0;
+    public string LineMeasurementToolTip => CanMeasureLine
+        ? "Нарисуйте линию: нажмите левую кнопку в начале, отпустите в конце."
+        : $"Сначала откалибруйте объектив {CurrentObjectiveMagnification}× для текущего разрешения.";
+
+    private (int Width, int Height)? GetMeasurementImageSize()
+    {
+        if (SelectedWorkspaceTab is SnapshotTab snapshot)
+            return (snapshot.Image.PixelWidth, snapshot.Image.PixelHeight);
+        if (_session.Camera?.LatestFrame is { } frame)
+            return (frame.Width, frame.Height);
+        return null;
+    }
+
+    private double? FindMicrometersPerPixel(int objective, int width, int height)
+    {
+        var records = _preferences.Calibrations
+            .Where(record => record.ObjectiveMagnification == objective && record.Width > 0 && record.Height > 0 &&
+                double.IsFinite(record.MicrometersPerPixel) && record.MicrometersPerPixel > 0)
+            .OrderByDescending(record => record.CalibratedAt)
+            .ToArray();
+        var exact = records.FirstOrDefault(record => record.Width == width && record.Height == height);
+        if (exact is not null) return exact.MicrometersPerPixel;
+
+        double targetAspect = (double)width / height;
+        var sameAspect = records
+            .Where(record => Math.Abs((double)record.Width / record.Height / targetAspect - 1) <= 0.01)
+            .OrderBy(record => Math.Abs((long)record.Width * record.Height - (long)width * height))
+            .FirstOrDefault();
+        return sameAspect is null ? null : sameAspect.MicrometersPerPixel * sameAspect.Width / width;
+    }
+
+    private void NotifyCalibrationState()
+    {
+        OnPropertyChanged(nameof(CurrentMicrometersPerPixel));
+        OnPropertyChanged(nameof(CanMeasureLine));
+        OnPropertyChanged(nameof(LineMeasurementToolTip));
+        if (!CanMeasureLine) IsLineMeasurementMode = false;
+    }
+
+    partial void OnCurrentObjectiveMagnificationChanged(int value)
+    {
+        _preferences.CurrentObjectiveMagnification = value;
+        _preferences.Save();
+        NotifyCalibrationState();
+    }
 
     private void NotifyState()
     {
         OnPropertyChanged(nameof(IsOpen));
         OnPropertyChanged(nameof(IsRecording));
         OnPropertyChanged(nameof(CanChangeResolution));
-        OnPropertyChanged(nameof(RecordButtonText));
         OpenCommand.NotifyCanExecuteChanged();
         CloseCommand.NotifyCanExecuteChanged();
         ToggleRecordCommand.NotifyCanExecuteChanged();
         SnapshotCommand.NotifyCanExecuteChanged();
+        NotifyCalibrationState();
     }
 
     [RelayCommand]
@@ -152,6 +208,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    public void OpenCameraFromSettings(CameraInfo? camera, Resolution? videoResolution, Resolution? photoResolution)
+    {
+        if (camera is null || IsRecording) return;
+        if (videoResolution is { } video && camera.Resolutions.Contains(video))
+            _session.Settings.VideoResolution = video;
+        if (photoResolution is { } photo && camera.Resolutions.Contains(photo))
+            _session.Settings.PhotoResolution = photo;
+
+        if (SameCamera(SelectedCamera, camera))
+        {
+            if (!IsOpen)
+            {
+                OpenCommand.Execute(null);
+            }
+            else if (videoResolution is { } selectedVideo && selectedVideo != _session.Camera?.CurrentResolution)
+            {
+                _session.ChangeResolution(selectedVideo);
+                _syncing = true;
+                SelectedResolution = selectedVideo;
+                _syncing = false;
+            }
+            return;
+        }
+        SelectedCamera = camera;
+    }
+
     partial void OnSelectedWorkspaceTabChanged(WorkspaceTab? value)
     {
         if (_trackedViewportTab is not null)
@@ -164,6 +246,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SelectedImageInfo));
         OnPropertyChanged(nameof(MiniPreviewSource));
         OnPropertyChanged(nameof(MiniViewportRect));
+        NotifyCalibrationState();
         RefreshSelectedSnapshotColorAdjustment();
     }
 
@@ -237,6 +320,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _session.Settings.VideoResolution = value;
         _preferences.VideoResolution = value;
         _preferences.Save();
+        NotifyCalibrationState();
     }
 
     private void LoadControls()
@@ -539,13 +623,37 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void SetOutputDirectory(string dir) => OutputDirectory = dir;
 
+    public BitmapSource? GetCalibrationImage()
+    {
+        if (SelectedWorkspaceTab is SnapshotTab snapshot) return snapshot.Image;
+        if (_session.Camera?.LatestFrame is not { } frame) return null;
+        var format = frame.Format switch
+        {
+            MicroLab.Core.PixelFormat.Gray8 => System.Windows.Media.PixelFormats.Gray8,
+            MicroLab.Core.PixelFormat.Bgr24 => System.Windows.Media.PixelFormats.Bgr24,
+            _ => System.Windows.Media.PixelFormats.Bgr32,
+        };
+        var bitmap = BitmapSource.Create(frame.Width, frame.Height, 96, 96, format, null, frame.Data, frame.Stride);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    public IReadOnlyList<CalibrationRecord> GetCalibrationRecords() => _preferences.Calibrations.ToArray();
+
+    public void SaveCalibrationRecords(IEnumerable<CalibrationRecord> records)
+    {
+        _preferences.Calibrations = records.ToList();
+        _preferences.Save();
+        NotifyCalibrationState();
+    }
+
     public CameraSettingsDraft CreateCameraSettingsDraft()
     {
         return new CameraSettingsDraft(
             Cameras.ToArray(),
             SelectedCamera,
-            !IsRecording,
-            !IsRecording,
+            IsOpen,
+            IsRecording,
             SelectedResolution ?? _preferences.VideoResolution,
             _preferences.PhotoResolution,
             _preferences.AutoExposureOnStartup);
@@ -662,6 +770,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (cam is null) return;
         var r = cam.CurrentResolution;
         FrameInfo = $"{r?.Width}x{r?.Height}   {cam.MeasuredFps:0.0} к/с   кадров: {cam.TotalFrames}";
+        NotifyCalibrationState();
         if (_session.Recorder is { } rec)
         {
             RecordInfo = rec.Error is { } err

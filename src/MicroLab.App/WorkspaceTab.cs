@@ -1,6 +1,8 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
+using MicroLab.Wpf;
 using System.Windows.Media.Imaging;
 
 namespace MicroLab.App;
@@ -11,6 +13,7 @@ public abstract class WorkspaceTab(string header, bool canClose) : INotifyProper
 
     public string Header { get; } = header;
     public bool CanClose { get; } = canClose;
+    public ObservableCollection<LineMeasurement> LineMeasurements { get; } = [];
 
     /// <summary>Нормализованная область изображения, видимая в главном окне.</summary>
     public Rect ViewportRect

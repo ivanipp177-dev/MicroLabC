@@ -20,11 +20,13 @@ internal sealed class AppPreferences
     public string WorkingDirectory { get; set; } = DefaultWorkingDirectory;
     public string SnapshotPrefix { get; set; } = "snap";
     public ImageFileFormat SnapshotFormat { get; set; } = ImageFileFormat.Png;
+    public int CurrentObjectiveMagnification { get; set; } = 4;
     public string? CameraProvider { get; set; }
     public string? CameraId { get; set; }
     public bool AutoExposureOnStartup { get; set; } = true;
     public Resolution? VideoResolution { get; set; }
     public Resolution? PhotoResolution { get; set; }
+    public List<CalibrationRecord> Calibrations { get; set; } = [];
 
     private static string DefaultWorkingDirectory =>
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) is { Length: > 0 } path
@@ -57,6 +59,9 @@ internal sealed class AppPreferences
                 preferences.SnapshotPrefix = "snap";
             if (!Enum.IsDefined(preferences.SnapshotFormat))
                 preferences.SnapshotFormat = ImageFileFormat.Png;
+            if (preferences.CurrentObjectiveMagnification is not (4 or 10 or 20 or 40 or 100))
+                preferences.CurrentObjectiveMagnification = 4;
+            preferences.Calibrations ??= [];
             return preferences;
         }
         catch

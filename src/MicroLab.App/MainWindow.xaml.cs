@@ -33,7 +33,7 @@ public partial class MainWindow : Window
 
     private void CameraSettings_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new CameraSettingsWindow(_vm.CreateCameraSettingsDraft()) { Owner = this };
+        var dialog = new CameraSettingsWindow(_vm, _vm.CreateCameraSettingsDraft()) { Owner = this };
         if (dialog.ShowDialog() == true)
             RunFileAction(() => _vm.ApplyCameraSettings(dialog.Settings));
     }
@@ -96,38 +96,14 @@ public partial class MainWindow : Window
 
     private void Calibration_Click(object sender, RoutedEventArgs e)
     {
-        var closeButton = new System.Windows.Controls.Button
-        {
-            Content = "Закрыть",
-            Width = 90,
-            Margin = new Thickness(0, 18, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            IsDefault = true,
-        };
-        var dialog = new Window
-        {
-            Owner = this,
-            Title = "Калибровка",
-            Width = 420,
-            Height = 190,
-            ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-        };
-        closeButton.Click += (_, _) => dialog.Close();
-        dialog.Content = new System.Windows.Controls.StackPanel
-        {
-            Margin = new Thickness(20),
-            Children =
+        var dialog = new CalibrationWindow(_vm.GetCalibrationImage(), _vm.GetCalibrationRecords(),
+            _vm.CurrentObjectiveMagnification) { Owner = this };
+        if (dialog.ShowDialog() == true)
+            RunFileAction(() =>
             {
-                new System.Windows.Controls.TextBlock
-                {
-                    Text = "Настройки калибровки появятся здесь. Расчёт и применение масштаба к изображению пока не реализованы.",
-                    TextWrapping = TextWrapping.Wrap,
-                },
-                closeButton,
-            },
-        };
-        dialog.ShowDialog();
+                _vm.SaveCalibrationRecords(dialog.CalibrationRecords);
+                _vm.CurrentObjectiveMagnification = dialog.SelectedObjectiveMagnification;
+            });
     }
 
     private void About_Click(object sender, RoutedEventArgs e)

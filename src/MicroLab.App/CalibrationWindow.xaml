@@ -1,0 +1,112 @@
+<Window x:Class="MicroLab.App.CalibrationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Калибровка" Width="760" Height="620"
+        MinWidth="680" MinHeight="540" ResizeMode="CanResize"
+        WindowStartupLocation="CenterOwner">
+    <Window.Resources>
+        <Style x:Key="ObjectiveRadioStyle" TargetType="RadioButton">
+            <Setter Property="Width" Value="54"/>
+            <Setter Property="Height" Value="48"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="ButtonBorder" Background="#FFF3F4F6" BorderBrush="#FFB8BEC5"
+                                BorderThickness="1" CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="#FFE8F2FC"/>
+                                <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#FF367FB5"/>
+                                <Setter TargetName="ButtonBorder" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#FF367FB5"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,14">
+            <TextBlock Text="Объектив" VerticalAlignment="Center" Margin="0,0,12,0"/>
+            <RadioButton x:Name="Objective4Radio" Content="4×" GroupName="Objective" IsChecked="True" Style="{StaticResource ObjectiveRadioStyle}"/>
+            <RadioButton x:Name="Objective10Radio" Content="10×" GroupName="Objective" Style="{StaticResource ObjectiveRadioStyle}"/>
+            <RadioButton x:Name="Objective20Radio" Content="20×" GroupName="Objective" Style="{StaticResource ObjectiveRadioStyle}"/>
+            <RadioButton x:Name="Objective40Radio" Content="40×" GroupName="Objective" Style="{StaticResource ObjectiveRadioStyle}"/>
+            <RadioButton x:Name="Objective100Radio" Content="100×" GroupName="Objective" Style="{StaticResource ObjectiveRadioStyle}"/>
+            <Button Width="42" Height="42" Margin="6,0,0,0" Padding="0" FontSize="20" Content="⚙"
+                    ToolTip="Настройка набора объективов (пока не подключена)"/>
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Margin="0,0,0,12">
+            <RadioButton x:Name="CurrentImageRadio" GroupName="ImageSource"
+                         Content="Текущее изображение микрометра" IsChecked="True" Margin="0,0,0,6"/>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <RadioButton x:Name="FileSourceRadio" Grid.Column="0" GroupName="ImageSource"
+                             Content="Читать с диска" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <TextBox x:Name="ImagePathBox" Grid.Column="1" VerticalContentAlignment="Center"
+                         IsEnabled="{Binding IsChecked, ElementName=FileSourceRadio}"
+                         ToolTip="Путь к изображению шкалы микрометра"/>
+                <Button x:Name="BrowseImageButton" Grid.Column="2" Content="Обзор..." Margin="8,0,0,0"
+                        Padding="10,4" Click="BrowseImage_Click"
+                        IsEnabled="{Binding IsChecked, ElementName=FileSourceRadio}"/>
+            </Grid>
+        </StackPanel>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,12">
+            <RadioButton x:Name="SelectedObjectiveRadio" Content="Только для этого объектива" GroupName="CalibrationScope"
+                         IsChecked="True" Margin="0,0,24,0"/>
+            <RadioButton x:Name="AllObjectivesRadio" Content="Пересчитать для всех объективов" GroupName="CalibrationScope"
+                         ToolTip="Для остальных объективов значения будут оценены пропорционально отношению кратностей."/>
+        </StackPanel>
+
+        <Button Grid.Row="3" Content="Калибровать" Click="Calibrate_Click" HorizontalAlignment="Right"
+                MinWidth="120" Padding="14,7" Margin="0,0,0,10"/>
+
+        <TextBlock x:Name="CalibrationResultText" Grid.Row="4" TextWrapping="Wrap" Foreground="#FF23466B"
+                   Margin="0,0,0,10"/>
+
+        <DataGrid x:Name="CalibrationGrid" Grid.Row="5" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Single"
+                  HeadersVisibility="Column" GridLinesVisibility="All"
+                  ToolTip="Размер пикселя хранится вместе с разрешением и пересчитывается при его изменении.">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Объектив" Binding="{Binding Objective}" Width="1.2*"/>
+                <DataGridTextColumn Header="Разрешение" Binding="{Binding Resolution}" Width="1.5*"/>
+                <DataGridTextColumn Header="Размер пикселя, мкм" Binding="{Binding PixelSizeMicrometers}" Width="1.5*"/>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="Сохранить" IsDefault="True" Click="Save_Click" MinWidth="100"
+                    Margin="0,0,8,0" Padding="12,6"/>
+            <Button Content="Отменить" IsCancel="True" MinWidth="90" Padding="12,6"/>
+        </StackPanel>
+    </Grid>
+</Window>
