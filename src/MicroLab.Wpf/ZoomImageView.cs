@@ -17,6 +17,9 @@ public sealed class ZoomImageView : Border
     public static readonly DependencyProperty ZoomFactorProperty = DependencyProperty.Register(
         nameof(ZoomFactor), typeof(double), typeof(ZoomImageView),
         new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
+    public static readonly DependencyProperty ViewportRectProperty = DependencyProperty.Register(
+        nameof(ViewportRect), typeof(Rect), typeof(ZoomImageView),
+        new FrameworkPropertyMetadata(new Rect(0, 0, 1, 1)));
 
     private const double ZoomStep = 1.2;
     private const double MaxZoomFactor = 64;
@@ -82,12 +85,39 @@ public sealed class ZoomImageView : Border
         set => SetValue(ZoomFactorProperty, value);
     }
 
+    /// <summary>Нормализованная область исходного изображения, видимая в элементе.</summary>
+    public Rect ViewportRect
+    {
+        get => (Rect)GetValue(ViewportRectProperty);
+        set => SetValue(ViewportRectProperty, value);
+    }
+
     private void PublishZoomFactor()
     {
         double screenPixelScale = _scale * VisualTreeHelper.GetDpi(this).DpiScaleX;
         if (!double.IsFinite(screenPixelScale) || Math.Abs(ZoomFactor - screenPixelScale) < 0.0001) return;
         SetCurrentValue(ZoomFactorProperty, screenPixelScale);
         BindingOperations.GetBindingExpression(this, ZoomFactorProperty)?.UpdateSource();
+    }
+
+    private void PublishViewportRect()
+    {
+        Rect viewport = new(0, 0, 1, 1);
+        double scaledWidth = _imageWidth * _scale;
+        double scaledHeight = _imageHeight * _scale;
+        if (_imageWidth > 0 && _imageHeight > 0 && scaledWidth > 0 && scaledHeight > 0
+            && RenderSize.Width > 0 && RenderSize.Height > 0)
+        {
+            double left = Math.Clamp(-_offsetX / scaledWidth, 0, 1);
+            double top = Math.Clamp(-_offsetY / scaledHeight, 0, 1);
+            double right = Math.Clamp((RenderSize.Width - _offsetX) / scaledWidth, 0, 1);
+            double bottom = Math.Clamp((RenderSize.Height - _offsetY) / scaledHeight, 0, 1);
+            viewport = new Rect(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
+        }
+
+        if (ViewportRect == viewport) return;
+        SetCurrentValue(ViewportRectProperty, viewport);
+        BindingOperations.GetBindingExpression(this, ViewportRectProperty)?.UpdateSource();
     }
 
     // Size the viewer from the available viewport, not from the image's natural resolution.
@@ -124,6 +154,10 @@ public sealed class ZoomImageView : Border
     private void SetSource(ImageSource? source)
     {
         if (_isPanning) EndPanning();
+        bool preserveZoom = source is BitmapSource bitmapSource
+            && bitmapSource.PixelWidth == _imageWidth
+            && bitmapSource.PixelHeight == _imageHeight
+            && _imageWidth > 0 && _imageHeight > 0;
         if (_liveBitmap is not null) _liveBitmap.Changed -= OnLiveBitmapChanged;
         _liveBitmap = source as WriteableBitmap;
         if (_liveBitmap is not null) _liveBitmap.Changed += OnLiveBitmapChanged;
@@ -143,9 +177,9 @@ public sealed class ZoomImageView : Border
             _imageWidth = _imageHeight = 0;
         }
 
-        _zoomFactor = 1;
+        if (!preserveZoom) _zoomFactor = 1;
         InvalidateMeasure();
-        FitToViewport(RenderSize, resetZoom: false);
+        FitToViewport(RenderSize, resetZoom: !preserveZoom);
         UpdateScrollBars(RenderSize);
         InvalidateVisual();
     }
@@ -304,6 +338,7 @@ public sealed class ZoomImageView : Border
         {
             _updatingScrollBars = false;
         }
+        PublishViewportRect();
     }
 
     private void OnHorizontalScrollBarValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -313,6 +348,7 @@ public sealed class ZoomImageView : Border
         double minOffset = Math.Min(0, RenderSize.Width - scaledWidth);
         double range = Math.Max(0, scaledWidth - RenderSize.Width);
         _offsetX = minOffset + Math.Clamp(e.NewValue, 0, range);
+        PublishViewportRect();
         InvalidateVisual();
     }
 
@@ -323,6 +359,7 @@ public sealed class ZoomImageView : Border
         double minOffset = Math.Min(0, RenderSize.Height - scaledHeight);
         double range = Math.Max(0, scaledHeight - RenderSize.Height);
         _offsetY = minOffset + Math.Clamp(e.NewValue, 0, range);
+        PublishViewportRect();
         InvalidateVisual();
     }
 

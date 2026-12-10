@@ -1,0 +1,76 @@
+using System.IO;
+using System.Text.Json;
+using MicroLab.Core;
+
+namespace MicroLab.App;
+
+public enum ImageFileFormat
+{
+    Png,
+    Jpeg,
+    Bmp,
+    Tiff,
+}
+
+internal sealed class AppPreferences
+{
+    public AppPreferences() { }
+
+    public string SessionDirectory { get; set; } = DefaultSessionDirectory;
+    public string WorkingDirectory { get; set; } = DefaultWorkingDirectory;
+    public string SnapshotPrefix { get; set; } = "snap";
+    public ImageFileFormat SnapshotFormat { get; set; } = ImageFileFormat.Png;
+    public string? CameraProvider { get; set; }
+    public string? CameraId { get; set; }
+    public bool AutoExposureOnStartup { get; set; } = true;
+    public Resolution? VideoResolution { get; set; }
+    public Resolution? PhotoResolution { get; set; }
+
+    private static string DefaultWorkingDirectory =>
+        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) is { Length: > 0 } path
+            ? path
+            : AppContext.BaseDirectory;
+
+    private static string DefaultSessionDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyPictures) is { Length: > 0 } pictures
+            ? pictures
+            : DefaultWorkingDirectory,
+        "MicroLab", "Sessions");
+
+    private static string PreferencesPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "MicroLab", "settings.json");
+
+    public static AppPreferences Load()
+    {
+        try
+        {
+            if (!File.Exists(PreferencesPath)) return new AppPreferences();
+            var preferences = JsonSerializer.Deserialize<AppPreferences>(File.ReadAllText(PreferencesPath))
+                ?? new AppPreferences();
+            if (string.IsNullOrWhiteSpace(preferences.SessionDirectory))
+                preferences.SessionDirectory = DefaultSessionDirectory;
+            if (string.IsNullOrWhiteSpace(preferences.WorkingDirectory))
+                preferences.WorkingDirectory = DefaultWorkingDirectory;
+            if (string.IsNullOrWhiteSpace(preferences.SnapshotPrefix) ||
+                preferences.SnapshotPrefix.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                preferences.SnapshotPrefix = "snap";
+            if (!Enum.IsDefined(preferences.SnapshotFormat))
+                preferences.SnapshotFormat = ImageFileFormat.Png;
+            return preferences;
+        }
+        catch
+        {
+            return new AppPreferences();
+        }
+    }
+
+    public void Save()
+    {
+        string directory = Path.GetDirectoryName(PreferencesPath)!;
+        Directory.CreateDirectory(directory);
+        string temporaryPath = PreferencesPath + ".tmp";
+        File.WriteAllText(temporaryPath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(temporaryPath, PreferencesPath, overwrite: true);
+    }
+}

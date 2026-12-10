@@ -19,11 +19,13 @@
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:LivePreviewTab}">
             <wpf:CameraView HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                            Presenter="{Binding DataContext.Presenter, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"/>
+                            Presenter="{Binding DataContext.Presenter, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                            ViewportRect="{Binding ViewportRect, Mode=TwoWay}"/>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:SnapshotTab}">
             <wpf:ZoomImageView HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                               Source="{Binding Image}" ZoomFactor="{Binding ZoomFactor, Mode=TwoWay}"
+                               Source="{Binding DisplayImage}" ZoomFactor="{Binding ZoomFactor, Mode=OneWayToSource}"
+                               ViewportRect="{Binding ViewportRect, Mode=OneWayToSource}"
                                Background="#17191C"/>
         </DataTemplate>
     </Window.Resources>
@@ -36,7 +38,7 @@
                            Visibility="{Binding IsSnapshotSelected, Converter={x:Static local:InvertBool.Instance}}"/>
             <Separator Visibility="{Binding IsSnapshotSelected, Converter={x:Static local:InvertBool.Instance}}"/>
             <StatusBarItem>
-                <TextBlock>
+                <TextBlock ToolTip="100% — один пиксель изображения отображается одним пикселем экрана.">
                     <TextBlock.Style>
                         <Style TargetType="{x:Type TextBlock}">
                             <Setter Property="Text" Value="{Binding Status}"/>
@@ -61,11 +63,14 @@
             </MenuItem>
             <MenuItem Header="Настройки">
                 <MenuItem Header="Камера">
+                    <MenuItem Header="Параметры..." Click="CameraSettings_Click"/>
+                    <Separator/>
                     <MenuItem Header="Обновить список камер" Command="{Binding RefreshCamerasCommand}"/>
                     <MenuItem Header="Открыть выбранную камеру" Command="{Binding OpenCommand}"/>
                     <MenuItem Header="Закрыть камеру" Command="{Binding CloseCommand}"/>
                 </MenuItem>
-                <MenuItem Header="Папки..." Click="SettingsFolders_Click"/>
+                <MenuItem Header="Файлы..." Click="FilesSettings_Click"/>
+                <MenuItem Header="Папка видеозаписей..." Click="SettingsFolders_Click"/>
                 <MenuItem Header="Калибровка..." Click="Calibration_Click"/>
             </MenuItem>
             <MenuItem Header="Помощь">
@@ -78,67 +83,96 @@
             <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" Foreground="#5C4400"/>
         </Border>
 
-        <ScrollViewer DockPanel.Dock="Left" Width="300" VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="8">
-                <GroupBox Header="Камера">
-                    <StackPanel>
-                        <ComboBox ItemsSource="{Binding Cameras}" SelectedItem="{Binding SelectedCamera}"
-                                  IsEnabled="{Binding IsRecording, Converter={x:Static local:InvertBool.Instance}}"/>
-                        <UniformGrid Columns="3" Margin="0,4,0,0">
-                            <Button Content="Обновить" Command="{Binding RefreshCamerasCommand}" Margin="0,2,2,2"/>
-                            <Button Content="Открыть" Command="{Binding OpenCommand}" Margin="2"/>
-                            <Button Content="Закрыть" Command="{Binding CloseCommand}" Margin="2,2,0,2"/>
-                        </UniformGrid>
-                        <TextBlock Text="Разрешение" Margin="0,6,0,2"/>
-                        <ComboBox ItemsSource="{Binding Resolutions}" SelectedItem="{Binding SelectedResolution}"
-                                  IsEnabled="{Binding CanChangeResolution}"/>
-                    </StackPanel>
+        <Border DockPanel.Dock="Left" Width="300" BorderBrush="#FFD0D0D0" BorderThickness="0,0,1,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <GroupBox Grid.Row="0" Header="Предпросмотр" Margin="8,8,8,4">
+                    <Border Height="130" Background="#FF171717" BorderBrush="#FF777777" BorderThickness="1">
+                        <local:ViewportThumbnail Source="{Binding MiniPreviewSource}"
+                                                 ViewportRect="{Binding MiniViewportRect}"
+                                                 HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                    </Border>
                 </GroupBox>
 
-                <GroupBox Header="Изображение" IsEnabled="{Binding IsOpen}">
-                    <StackPanel>
-                        <CheckBox Content="Автоэкспозиция" IsChecked="{Binding AutoExposure}"/>
-                        <TextBlock Margin="0,6,0,0">
-                            <Run Text="Экспозиция, мс: "/><Run Text="{Binding ExposureDisplayText, Mode=OneWay}"/>
-                        </TextBlock>
-                        <Slider Minimum="0" Maximum="100" Value="{Binding ExposureSliderValue}"
-                                IsEnabled="{Binding AutoExposure, Converter={x:Static local:InvertBool.Instance}}"/>
-                        <StackPanel Visibility="{Binding GainSupported, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Margin="0,6,0,0">
-                                <Run Text="Усиление, %: "/><Run Text="{Binding Gain, StringFormat=0, Mode=OneWay}"/>
-                            </TextBlock>
-                            <Slider Minimum="{Binding GainMin}" Maximum="{Binding GainMax}" Value="{Binding Gain}"
-                                    IsEnabled="{Binding AutoExposure, Converter={x:Static local:InvertBool.Instance}}"/>
-                        </StackPanel>
-                        <CheckBox Content="Баланс белого" IsChecked="{Binding WhiteBalanceChecked}"
-                                  IsEnabled="{Binding WhiteBalanceSupported}" Margin="0,6,0,0"
-                                  ToolTip="Флажок запускает однократную настройку баланса белого. Снимите его и установите снова для повторной настройки."/>
-                    </StackPanel>
-                </GroupBox>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="8,4,8,8">
+                        <Expander Header="Камера" IsExpanded="True" Margin="0,0,0,6">
+                            <StackPanel Margin="8,4,8,8">
+                                <ComboBox ItemsSource="{Binding Cameras}" SelectedItem="{Binding SelectedCamera}"
+                                          IsEnabled="{Binding IsRecording, Converter={x:Static local:InvertBool.Instance}}"/>
+                                <TextBlock Text="Разрешение" Margin="0,6,0,2"/>
+                                <ComboBox ItemsSource="{Binding Resolutions}" SelectedItem="{Binding SelectedResolution}"
+                                          IsEnabled="{Binding CanChangeResolution}"/>
+                            </StackPanel>
+                        </Expander>
 
-                <GroupBox Header="Запись">
-                    <StackPanel>
-                        <TextBlock Text="Кодек"/>
-                        <ComboBox ItemsSource="{Binding Codecs}" SelectedItem="{Binding SelectedCodec}"
-                                  IsEnabled="{Binding IsRecording, Converter={x:Static local:InvertBool.Instance}}"/>
-                        <TextBlock Text="Частота записи, к/с (0 — как у камеры)" Margin="0,6,0,2"/>
-                        <TextBox Text="{Binding FpsText, UpdateSourceTrigger=PropertyChanged}"
-                                 IsEnabled="{Binding IsRecording, Converter={x:Static local:InvertBool.Instance}}"/>
-                        <TextBlock Text="Папка" Margin="0,6,0,2"/>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="..." Click="BrowseFolder_Click" Margin="4,0,0,0" Padding="6,0"/>
-                            <TextBox Text="{Binding OutputDirectory, UpdateSourceTrigger=PropertyChanged}"/>
-                        </DockPanel>
-                        <Button Content="Открыть папку" Command="{Binding OpenFolderCommand}" Margin="0,4,0,0"/>
-                        <Button Content="{Binding RecordButtonText}" Command="{Binding ToggleRecordCommand}"
-                                FontWeight="Bold" Margin="0,10,0,2" Padding="8,8"/>
-                        <Button Content="Снимок (PNG)" Command="{Binding SnapshotCommand}"/>
-                        <TextBlock Text="{Binding RecordInfo}" Foreground="#C00000" TextWrapping="Wrap" Margin="0,4,0,0"
-                                   Visibility="{Binding IsRecording, Converter={StaticResource BoolToVis}}"/>
+                        <Expander Header="Изображение" IsExpanded="False" Margin="0,0,0,6">
+                            <StackPanel Margin="8,4,8,8" IsEnabled="{Binding IsOpen}">
+                                <CheckBox Content="Автоэкспозиция" IsChecked="{Binding AutoExposure}"/>
+                                <TextBlock Margin="0,6,0,0">
+                                    <Run Text="Экспозиция, мс: "/><Run Text="{Binding ExposureDisplayText, Mode=OneWay}"/>
+                                </TextBlock>
+                                <Slider Minimum="0" Maximum="100" Value="{Binding ExposureSliderValue}"
+                                        IsEnabled="{Binding AutoExposure, Converter={x:Static local:InvertBool.Instance}}"/>
+                                <StackPanel Visibility="{Binding GainSupported, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Margin="0,6,0,0">
+                                        <Run Text="Усиление, %: "/><Run Text="{Binding Gain, StringFormat=0, Mode=OneWay}"/>
+                                    </TextBlock>
+                                    <Slider Minimum="{Binding GainMin}" Maximum="{Binding GainMax}" Value="{Binding Gain}"
+                                            IsEnabled="{Binding AutoExposure, Converter={x:Static local:InvertBool.Instance}}"/>
+                                </StackPanel>
+                                <CheckBox Content="Баланс белого" IsChecked="{Binding WhiteBalanceChecked}"
+                                          IsEnabled="{Binding WhiteBalanceSupported}" Margin="0,6,0,0"
+                                          ToolTip="Флажок запускает однократную настройку баланса белого. Снимите его и установите снова для повторной настройки."/>
+                            </StackPanel>
+                        </Expander>
+
+                        <Expander Header="Настройка цвета" IsExpanded="False" Margin="0,0,0,6"
+                                  ToolTip="Коррекция отображения предпросмотра; сохраняемые снимки и видео не изменяются.">
+                            <StackPanel Margin="8,4,8,8">
+                                <TextBlock Text="{Binding ToneLabel}"/>
+                                <Slider Minimum="-180" Maximum="180" Value="{Binding Tone}" ToolTip="Поворот оттенка от −180° до 180°"/>
+                                <TextBlock Text="{Binding SaturationLabel}" Margin="0,4,0,0"/>
+                                <Slider Minimum="0" Maximum="200" Value="{Binding Saturation}" ToolTip="0% — оттенки серого; 100% — исходная насыщенность"/>
+                                <TextBlock Text="{Binding BrightnessLabel}" Margin="0,4,0,0"/>
+                                <Slider Minimum="-100" Maximum="100" Value="{Binding Brightness}" ToolTip="Сдвиг яркости от −100 до 100"/>
+                                <TextBlock Text="{Binding ContrastLabel}" Margin="0,4,0,0"/>
+                                <Slider Minimum="0" Maximum="200" Value="{Binding Contrast}" ToolTip="100% — исходный контраст"/>
+                                <TextBlock Text="{Binding GammaLabel}" Margin="0,4,0,0"/>
+                                <Slider Minimum="0.1" Maximum="3" SmallChange="0.1" Value="{Binding Gamma}"
+                                        ToolTip="1,0 — без гамма-коррекции"/>
+                            </StackPanel>
+                        </Expander>
+
+                        <Expander Header="Запись" IsExpanded="False" Margin="0,0,0,6">
+                            <StackPanel Margin="8,4,8,8">
+                                <TextBlock Text="Кодек"/>
+                                <ComboBox ItemsSource="{Binding Codecs}" SelectedItem="{Binding SelectedCodec}"
+                                          IsEnabled="{Binding IsRecording, Converter={x:Static local:InvertBool.Instance}}"/>
+                                <TextBlock Text="Частота записи, к/с (0 — как у камеры)" Margin="0,6,0,2"/>
+                                <TextBox Text="{Binding FpsText, UpdateSourceTrigger=PropertyChanged}"
+                                         IsEnabled="{Binding IsRecording, Converter={x:Static local:InvertBool.Instance}}"/>
+                                <TextBlock Text="Папка видеозаписей" Margin="0,6,0,2"/>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="..." Click="BrowseFolder_Click" Margin="4,0,0,0" Padding="6,0"/>
+                                    <TextBox Text="{Binding OutputDirectory, UpdateSourceTrigger=PropertyChanged}"/>
+                                </DockPanel>
+                                <Button Content="Открыть папку" Command="{Binding OpenFolderCommand}" Margin="0,4,0,0"/>
+                                <Button Content="{Binding RecordButtonText}" Command="{Binding ToggleRecordCommand}"
+                                        FontWeight="Bold" Margin="0,10,0,2" Padding="8,8"/>
+                                <Button Content="Снимок" Command="{Binding SnapshotCommand}"/>
+                                <TextBlock Text="{Binding RecordInfo}" Foreground="#C00000" TextWrapping="Wrap" Margin="0,4,0,0"
+                                           Visibility="{Binding IsRecording, Converter={StaticResource BoolToVis}}"/>
+                            </StackPanel>
+                        </Expander>
                     </StackPanel>
-                </GroupBox>
-            </StackPanel>
-        </ScrollViewer>
+                </ScrollViewer>
+            </Grid>
+        </Border>
 
         <TabControl ItemsSource="{Binding WorkspaceTabs}" SelectedItem="{Binding SelectedWorkspaceTab}"
                     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"

@@ -9,6 +9,11 @@ public sealed class CaptureSettings
 {
     public int MinWidth { get; set; } = ResolutionPolicy.DefaultMinWidth;
     public int MinHeight { get; set; } = ResolutionPolicy.DefaultMinHeight;
+    public Resolution? VideoResolution { get; set; }
+    public Resolution? PhotoResolution { get; set; }
+    public string SnapshotPrefix { get; set; } = "snap";
+    /// <summary>Папка снимков; пустая строка означает использовать OutputDirectory.</summary>
+    public string SnapshotDirectory { get; set; } = string.Empty;
     public string OutputDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "video");
     public VideoCodec Codec { get; set; } = VideoCodec.H264;
     /// <summary>Частота записи; 0 — по фактической частоте камеры.</summary>
@@ -63,7 +68,14 @@ public sealed class CaptureSession : IDisposable
         cam.Faulted += OnFaulted;
         try
         {
-            cam.Start(Resolutions[0]);
+            var allResolutions = info.Resolutions.Distinct().OrderBy(r => r.Area).ThenBy(r => r.Width).ToArray();
+            var preferred = Settings.VideoResolution is { } saved
+                ? allResolutions.FirstOrDefault(r => r.Index == saved.Index && r.Width == saved.Width && r.Height == saved.Height)
+                : default;
+            var initial = Settings.VideoResolution is not null && allResolutions.Contains(preferred)
+                ? preferred
+                : Resolutions[0];
+            cam.Start(initial);
         }
         catch
         {
@@ -137,10 +149,62 @@ public sealed class CaptureSession : IDisposable
     /// <summary>Сохранить текущий кадр в PNG. Возвращает путь к файлу.</summary>
     public string Snapshot()
     {
-        var frame = Camera?.LatestFrame ?? throw new InvalidOperationException("Нет кадра для снимка.");
-        string path = Path.Combine(Settings.OutputDirectory, $"snap_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
+        var frame = CapturePhotoFrame();
+        string prefix = SanitizeFileName(Settings.SnapshotPrefix);
+        if (string.IsNullOrWhiteSpace(prefix)) prefix = "snap";
+        string directory = string.IsNullOrWhiteSpace(Settings.SnapshotDirectory)
+            ? Settings.OutputDirectory
+            : Settings.SnapshotDirectory;
+        string path = Path.Combine(directory, $"{prefix}_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
         PngWriter.Save(frame, path);
         return path;
+    }
+
+    /// <summary>Получить кадр в разрешении для фото и затем вернуть камеру в режим видео.</summary>
+    public Frame CapturePhotoFrame()
+    {
+        var cam = Camera ?? throw new InvalidOperationException("Камера не открыта.");
+        var previousResolution = cam.CurrentResolution;
+        var frame = cam.LatestFrame ?? throw new InvalidOperationException("Нет кадра для снимка.");
+        Resolution? photoResolution = null;
+        if (Settings.PhotoResolution is { } preferred)
+            photoResolution = cam.Info.Resolutions.FirstOrDefault(r => r.Index == preferred.Index &&
+                r.Width == preferred.Width && r.Height == preferred.Height);
+        if (photoResolution is { Width: 0 }) photoResolution = null;
+        var targetResolution = photoResolution ?? previousResolution;
+        bool changedResolution = targetResolution is { } target && target != previousResolution;
+        if (changedResolution && IsRecording)
+            throw new InvalidOperationException("Остановите запись, чтобы камера могла переключиться на разрешение для фото.");
+
+        try
+        {
+            if (changedResolution && targetResolution is { } photo)
+            {
+                cam.Start(photo);
+                var deadline = DateTime.UtcNow.AddSeconds(3);
+                do
+                {
+                    Thread.Sleep(20);
+                    frame = cam.LatestFrame ?? frame;
+                }
+                while ((frame.Width != photo.Width || frame.Height != photo.Height) && DateTime.UtcNow < deadline);
+                if (frame.Width != photo.Width || frame.Height != photo.Height)
+                    throw new InvalidOperationException("Не удалось получить кадр в выбранном разрешении для фото.");
+            }
+
+            return cam.LatestFrame ?? frame;
+        }
+        finally
+        {
+            if (changedResolution && previousResolution is { } restore)
+                cam.Start(restore);
+        }
+    }
+
+    private static string SanitizeFileName(string value)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        return new string((value ?? string.Empty).Where(c => !invalid.Contains(c)).ToArray()).Trim();
     }
 
     public void Dispose() => Close();

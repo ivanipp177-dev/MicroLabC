@@ -1,0 +1,42 @@
+using System.IO;
+using System.Windows;
+using Microsoft.Win32;
+
+namespace MicroLab.App;
+
+public partial class FilesSettingsWindow : Window
+{
+    public FilesSettingsWindow(FilesSettingsDraft settings)
+    {
+        InitializeComponent();
+        Settings = settings;
+        DataContext = settings;
+    }
+
+    public FilesSettingsDraft Settings { get; }
+
+    private void BrowseSessionFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Папка для снимков",
+            InitialDirectory = ExistingDirectory(Settings.SessionDirectory),
+        };
+        if (dialog.ShowDialog(this) == true) Settings.SessionDirectory = dialog.FolderName;
+    }
+
+    private void BrowseWorkingFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Рабочая папка",
+            InitialDirectory = ExistingDirectory(Settings.WorkingDirectory),
+        };
+        if (dialog.ShowDialog(this) == true) Settings.WorkingDirectory = dialog.FolderName;
+    }
+
+    private void Save_Click(object sender, RoutedEventArgs e) => DialogResult = true;
+
+    private static string ExistingDirectory(string path) =>
+        Directory.Exists(path) ? path : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+}

@@ -45,6 +45,30 @@ public class CaptureSessionTests
         Assert.True(new FileInfo(path).Length > 1000);
     }
 
+    [Fact]
+    public void PhotoResolutionIsUsedThenVideoResolutionIsRestored()
+    {
+        var settings = new CaptureSettings
+        {
+            PhotoResolution = new Resolution(0, 1280, 720),
+            SnapshotPrefix = "test-snap",
+        };
+        var dir = Helpers.TempDir();
+        settings.SnapshotDirectory = dir;
+        using var session = new CaptureSession([new SimulatedCameraProvider()], settings);
+        var camera = session.Open(session.FindCameras()[0]);
+        Helpers.WaitFrame(camera);
+        var videoResolution = camera.CurrentResolution;
+
+        var photo = session.CapturePhotoFrame();
+
+        Assert.Equal(1280, photo.Width);
+        Assert.Equal(videoResolution, camera.CurrentResolution);
+        var path = session.Snapshot();
+        Assert.StartsWith(Path.Combine(dir, "test-snap_"), path);
+        Assert.True(new FileInfo(path).Length > 1000);
+    }
+
     [FfmpegFact]
     public void RecordsAndBlocksResolutionChange()
     {

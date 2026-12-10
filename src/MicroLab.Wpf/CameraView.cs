@@ -11,6 +11,9 @@ public sealed class CameraView : Border
     public static readonly DependencyProperty PresenterProperty = DependencyProperty.Register(
         nameof(Presenter), typeof(FramePresenter), typeof(CameraView),
         new PropertyMetadata(null, (d, e) => ((CameraView)d).Bind((FramePresenter?)e.NewValue)));
+    public static readonly DependencyProperty ViewportRectProperty = DependencyProperty.Register(
+        nameof(ViewportRect), typeof(Rect), typeof(CameraView),
+        new FrameworkPropertyMetadata(new Rect(0, 0, 1, 1)));
 
     private readonly ZoomImageView _zoomImage = new()
     {
@@ -33,12 +36,20 @@ public sealed class CameraView : Border
         grid.Children.Add(_zoomImage);
         grid.Children.Add(_placeholder);
         Child = grid;
+        _zoomImage.SetBinding(ZoomImageView.ViewportRectProperty,
+            new Binding(nameof(ViewportRect)) { Source = this, Mode = BindingMode.TwoWay });
     }
 
     public FramePresenter? Presenter
     {
         get => (FramePresenter?)GetValue(PresenterProperty);
         set => SetValue(PresenterProperty, value);
+    }
+
+    public Rect ViewportRect
+    {
+        get => (Rect)GetValue(ViewportRectProperty);
+        set => SetValue(ViewportRectProperty, value);
     }
 
     public string PlaceholderText

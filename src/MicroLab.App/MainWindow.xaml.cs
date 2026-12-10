@@ -25,16 +25,31 @@ public partial class MainWindow : Window
     {
         var dlg = new OpenFolderDialog
         {
-            Title = "Папка для видео и снимков",
+            Title = "Папка для видеозаписей",
             InitialDirectory = _vm.OutputDirectory,
         };
         if (dlg.ShowDialog(this) == true) _vm.SetOutputDirectory(dlg.FolderName);
+    }
+
+    private void CameraSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new CameraSettingsWindow(_vm.CreateCameraSettingsDraft()) { Owner = this };
+        if (dialog.ShowDialog() == true)
+            RunFileAction(() => _vm.ApplyCameraSettings(dialog.Settings));
+    }
+
+    private void FilesSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new FilesSettingsWindow(_vm.CreateFilesSettingsDraft()) { Owner = this };
+        if (dialog.ShowDialog() == true)
+            RunFileAction(() => _vm.ApplyFilesSettings(dialog.Settings));
     }
 
     private void OpenImage_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFileDialog
         {
+            InitialDirectory = ExistingDirectory(_vm.WorkingDirectory),
             Title = "Открыть изображение",
             Filter = "Изображения|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff|Все файлы|*.*",
             CheckFileExists = true,
@@ -50,21 +65,20 @@ public partial class MainWindow : Window
     {
         string fileName = _vm.SelectedWorkspaceTab is SnapshotTab snapshot
             ? Path.GetFileNameWithoutExtension(snapshot.Path)
-            : $"snap_{DateTime.Now:yyyyMMdd_HHmmss_fff}";
-        bool savingLiveFrame = _vm.SelectedWorkspaceTab is LivePreviewTab;
+            : $"{_vm.SnapshotPrefix}_{DateTime.Now:yyyyMMdd_HHmmss_fff}";
         var dlg = new SaveFileDialog
         {
+            InitialDirectory = ExistingDirectory(_vm.WorkingDirectory),
             Title = "Сохранить изображение как",
-            Filter = savingLiveFrame
-                ? "PNG (*.png)|*.png"
-                : "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg|BMP (*.bmp)|*.bmp|TIFF (*.tiff)|*.tiff",
-            DefaultExt = ".png",
+            Filter = "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg|BMP (*.bmp)|*.bmp|TIFF (*.tiff)|*.tiff",
+            FilterIndex = _vm.SnapshotFormatFilterIndex,
+            DefaultExt = _vm.SnapshotExtension,
             AddExtension = false,
             FileName = fileName,
             OverwritePrompt = true,
         };
         if (dlg.ShowDialog(this) != true) return;
-        string extension = savingLiveFrame ? ".png" : dlg.FilterIndex switch
+        string extension = dlg.FilterIndex switch
         {
             2 => ".jpg",
             3 => ".bmp",
@@ -74,6 +88,9 @@ public partial class MainWindow : Window
         string targetPath = Path.ChangeExtension(dlg.FileName, extension);
         RunFileAction(() => _vm.SaveSelected(targetPath));
     }
+
+    private static string ExistingDirectory(string path) =>
+        Directory.Exists(path) ? path : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
 
     private void Exit_Click(object sender, RoutedEventArgs e) => Close();
 
