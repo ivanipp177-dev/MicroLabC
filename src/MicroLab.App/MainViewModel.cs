@@ -68,6 +68,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private WorkspaceTab? _selectedWorkspaceTab;
     [ObservableProperty] private int _currentObjectiveMagnification = 4;
     [ObservableProperty] private bool _isLineMeasurementMode;
+    [ObservableProperty] private bool _isCircleMeasurementMode;
+    [ObservableProperty] private bool _isEllipseMeasurementMode;
+    [ObservableProperty] private bool _isFreeContourMeasurementMode;
+    [ObservableProperty] private bool _isRectangleMeasurementMode;
+    [ObservableProperty] private bool _isPolylineMeasurementMode;
     [ObservableProperty] private CodecItem _selectedCodec;
     [ObservableProperty] private string _outputDirectory;
     [ObservableProperty] private string _fpsText = "0";
@@ -103,6 +108,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string ContrastLabel => $"Контраст, %: {Contrast:0}";
     public string GammaLabel => $"Гамма-коррекция: {Gamma:0.0}";
     public bool IsSnapshotSelected => SelectedWorkspaceTab is SnapshotTab;
+    public bool HasMeasurementOverlay => SelectedWorkspaceTab is { } tab &&
+        (tab.LineMeasurements.Count > 0 || tab.CircleMeasurements.Count > 0 || tab.EllipseMeasurements.Count > 0 ||
+         tab.FreeContourMeasurements.Count > 0 || tab.RectangleMeasurements.Count > 0 ||
+         tab.PolylineMeasurements.Count > 0 || tab.ScaleBarVisible);
     public string SelectedImageInfo => SelectedWorkspaceTab is SnapshotTab snapshot
         ? $"{Path.GetFileName(snapshot.Path)}    {snapshot.Image.PixelWidth} × {snapshot.Image.PixelHeight} px    {snapshot.ZoomFactor:P1}"
         : "";
@@ -119,9 +128,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
     public bool CanMeasureLine => CurrentMicrometersPerPixel > 0;
+    public int MeasurementSignificantDigits => _preferences.MeasurementSignificantDigits;
+    public Color MeasurementLineColor => ParseColorHex(_preferences.MeasurementLineColorHex);
+    public double ScaleBarLengthMicrometers => _preferences.ScaleBarLengthMicrometers;
     public string LineMeasurementToolTip => CanMeasureLine
         ? "Нарисуйте линию: нажмите левую кнопку в начале, отпустите в конце."
-        : $"Сначала откалибруйте объектив {CurrentObjectiveMagnification}× для текущего разрешения.";
+        : $"Сначала откалибруйте объектив {CurrentObjectiveMagnification}× на любом разрешении.";
 
     private (int Width, int Height)? GetMeasurementImageSize()
     {
@@ -142,12 +154,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var exact = records.FirstOrDefault(record => record.Width == width && record.Height == height);
         if (exact is not null) return exact.MicrometersPerPixel;
 
-        double targetAspect = (double)width / height;
-        var sameAspect = records
-            .Where(record => Math.Abs((double)record.Width / record.Height / targetAspect - 1) <= 0.01)
-            .OrderBy(record => Math.Abs((long)record.Width * record.Height - (long)width * height))
+        // Если разрешение отличается, пересчитываем масштаб по оси X:
+        // при увеличении числа пикселей по X размер пикселя в мкм уменьшается.
+        var reference = records
+            .OrderBy(record => Math.Abs(Math.Log((double)record.Width / width)))
+            .ThenByDescending(record => record.CalibratedAt)
             .FirstOrDefault();
-        return sameAspect is null ? null : sameAspect.MicrometersPerPixel * sameAspect.Width / width;
+        return reference is null ? null : reference.MicrometersPerPixel * reference.Width / width;
     }
 
     private void NotifyCalibrationState()
@@ -155,7 +168,87 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CurrentMicrometersPerPixel));
         OnPropertyChanged(nameof(CanMeasureLine));
         OnPropertyChanged(nameof(LineMeasurementToolTip));
-        if (!CanMeasureLine) IsLineMeasurementMode = false;
+        if (!CanMeasureLine)
+        {
+            IsLineMeasurementMode = false;
+            IsCircleMeasurementMode = false;
+            IsEllipseMeasurementMode = false;
+            IsFreeContourMeasurementMode = false;
+            IsRectangleMeasurementMode = false;
+            IsPolylineMeasurementMode = false;
+        }
+    }
+
+    partial void OnIsLineMeasurementModeChanged(bool value)
+    {
+        if (value)
+        {
+            IsCircleMeasurementMode = false;
+            IsEllipseMeasurementMode = false;
+            IsFreeContourMeasurementMode = false;
+            IsRectangleMeasurementMode = false;
+            IsPolylineMeasurementMode = false;
+        }
+    }
+
+    partial void OnIsCircleMeasurementModeChanged(bool value)
+    {
+        if (value)
+        {
+            IsLineMeasurementMode = false;
+            IsEllipseMeasurementMode = false;
+            IsFreeContourMeasurementMode = false;
+            IsRectangleMeasurementMode = false;
+            IsPolylineMeasurementMode = false;
+        }
+    }
+
+    partial void OnIsEllipseMeasurementModeChanged(bool value)
+    {
+        if (value)
+        {
+            IsLineMeasurementMode = false;
+            IsCircleMeasurementMode = false;
+            IsFreeContourMeasurementMode = false;
+            IsRectangleMeasurementMode = false;
+            IsPolylineMeasurementMode = false;
+        }
+    }
+
+    partial void OnIsFreeContourMeasurementModeChanged(bool value)
+    {
+        if (value)
+        {
+            IsLineMeasurementMode = false;
+            IsCircleMeasurementMode = false;
+            IsEllipseMeasurementMode = false;
+            IsRectangleMeasurementMode = false;
+            IsPolylineMeasurementMode = false;
+        }
+    }
+
+    partial void OnIsRectangleMeasurementModeChanged(bool value)
+    {
+        if (value)
+        {
+            IsLineMeasurementMode = false;
+            IsCircleMeasurementMode = false;
+            IsEllipseMeasurementMode = false;
+            IsFreeContourMeasurementMode = false;
+            IsPolylineMeasurementMode = false;
+        }
+    }
+
+    partial void OnIsPolylineMeasurementModeChanged(bool value)
+    {
+        if (value)
+        {
+            IsLineMeasurementMode = false;
+            IsCircleMeasurementMode = false;
+            IsEllipseMeasurementMode = false;
+            IsFreeContourMeasurementMode = false;
+            IsRectangleMeasurementMode = false;
+        }
     }
 
     partial void OnCurrentObjectiveMagnificationChanged(int value)
@@ -547,13 +640,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             path = Path.GetFullPath(targetPath);
         }
 
-        SaveFrame(frame, path);
+        BitmapSource bitmap = CreateFrameBitmap(frame);
+        if (SelectedWorkspaceTab is { } tab && HasMeasurementOverlay)
+            bitmap = ComposeOverlay(bitmap, tab);
+        SaveBitmap(bitmap, path);
         OpenImage(path);
         Status = "Снимок сохранён: " + Path.GetFileName(path);
         return path;
     }
 
-    private static void SaveFrame(Frame frame, string path)
+    private static BitmapSource CreateFrameBitmap(Frame frame)
     {
         var format = frame.Format switch
         {
@@ -563,18 +659,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         };
         var bitmap = BitmapSource.Create(frame.Width, frame.Height, 96, 96, format, null, frame.Data, frame.Stride);
         bitmap.Freeze();
-        SaveBitmap(bitmap, path);
+        return bitmap;
     }
 
     private string SaveSnapshot(SnapshotTab snapshot, string? targetPath)
     {
         string path = Path.GetFullPath(targetPath ?? snapshot.Path);
-        SaveBitmap(snapshot.Image, path);
+        BitmapSource bitmap = HasMeasurementOverlay ? ComposeOverlay(snapshot.Image, snapshot) : snapshot.Image;
+        SaveBitmap(bitmap, path);
         if (!string.Equals(Path.GetFullPath(snapshot.Path), path, StringComparison.OrdinalIgnoreCase))
             OpenImage(path);
         else
             Status = "Снимок сохранён: " + Path.GetFileName(path);
         return path;
+    }
+
+    private BitmapSource ComposeOverlay(BitmapSource image, WorkspaceTab tab)
+    {
+        double micrometersPerPixel = FindMicrometersPerPixel(
+            CurrentObjectiveMagnification, image.PixelWidth, image.PixelHeight) ?? 0;
+        return MeasurementOverlayRenderer.Compose(image, tab, micrometersPerPixel,
+            MeasurementLineColor, MeasurementSignificantDigits, ScaleBarLengthMicrometers);
     }
 
     private static BitmapImage LoadImage(string path)
@@ -647,6 +752,100 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         NotifyCalibrationState();
     }
 
+    public void DeselectSelectedMeasurement()
+    {
+        if (SelectedWorkspaceTab is not { } tab) return;
+        tab.SelectedLineId = null;
+        tab.SelectedCircleId = null;
+        tab.SelectedEllipseId = null;
+        tab.SelectedFreeContourId = null;
+        tab.SelectedRectangleId = null;
+        tab.SelectedPolylineId = null;
+        tab.ScaleBarSelected = false;
+    }
+
+    [RelayCommand]
+    private void ClearMeasurements()
+    {
+        if (SelectedWorkspaceTab is not { } tab) return;
+        IsLineMeasurementMode = false;
+        IsCircleMeasurementMode = false;
+        IsEllipseMeasurementMode = false;
+        IsFreeContourMeasurementMode = false;
+        IsRectangleMeasurementMode = false;
+        IsPolylineMeasurementMode = false;
+        tab.LineMeasurements.Clear();
+        tab.CircleMeasurements.Clear();
+        tab.EllipseMeasurements.Clear();
+        tab.FreeContourMeasurements.Clear();
+        tab.RectangleMeasurements.Clear();
+        tab.PolylineMeasurements.Clear();
+        tab.SelectedLineId = null;
+        tab.SelectedCircleId = null;
+        tab.SelectedEllipseId = null;
+        tab.SelectedFreeContourId = null;
+        tab.SelectedRectangleId = null;
+        tab.SelectedPolylineId = null;
+    }
+
+    public bool DeleteSelectedMeasurement()
+    {
+        var tab = SelectedWorkspaceTab;
+        if (tab is null) return false;
+
+        if (tab.SelectedCircleId is { } circleId)
+        {
+            var circle = tab.CircleMeasurements.FirstOrDefault(item => item.Id == circleId);
+            tab.SelectedCircleId = null;
+            if (circle is null) return false;
+            tab.CircleMeasurements.Remove(circle);
+            return true;
+        }
+
+        if (tab.SelectedEllipseId is { } ellipseId)
+        {
+            var ellipse = tab.EllipseMeasurements.FirstOrDefault(item => item.Id == ellipseId);
+            tab.SelectedEllipseId = null;
+            if (ellipse is null) return false;
+            tab.EllipseMeasurements.Remove(ellipse);
+            return true;
+        }
+
+        if (tab.SelectedFreeContourId is { } contourId)
+        {
+            var contour = tab.FreeContourMeasurements.FirstOrDefault(item => item.Id == contourId);
+            tab.SelectedFreeContourId = null;
+            if (contour is null) return false;
+            tab.FreeContourMeasurements.Remove(contour);
+            return true;
+        }
+
+        if (tab.SelectedRectangleId is { } rectangleId)
+        {
+            var rectangle = tab.RectangleMeasurements.FirstOrDefault(item => item.Id == rectangleId);
+            tab.SelectedRectangleId = null;
+            if (rectangle is null) return false;
+            tab.RectangleMeasurements.Remove(rectangle);
+            return true;
+        }
+
+        if (tab.SelectedPolylineId is { } polylineId)
+        {
+            var polyline = tab.PolylineMeasurements.FirstOrDefault(item => item.Id == polylineId);
+            tab.SelectedPolylineId = null;
+            if (polyline is null) return false;
+            tab.PolylineMeasurements.Remove(polyline);
+            return true;
+        }
+
+        if (tab.SelectedLineId is not { } lineId) return false;
+        var line = tab.LineMeasurements.FirstOrDefault(item => item.Id == lineId);
+        tab.SelectedLineId = null;
+        if (line is null) return false;
+        tab.LineMeasurements.Remove(line);
+        return true;
+    }
+
     public CameraSettingsDraft CreateCameraSettingsDraft()
     {
         return new CameraSettingsDraft(
@@ -715,6 +914,44 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private static bool SameCamera(CameraInfo? left, CameraInfo? right) =>
         left is not null && right is not null && left.Provider == right.Provider && left.Id == right.Id;
+
+    public MeasurementSettingsDraft CreateMeasurementSettingsDraft() => new(
+        _preferences.MeasurementSignificantDigits,
+        _preferences.MeasurementLineColorHex,
+        _preferences.ScaleBarLengthMicrometers,
+        _preferences.MeasurementResultFileFormat);
+
+    public void ApplyMeasurementSettings(MeasurementSettingsDraft draft)
+    {
+        if (draft.SignificantDigits is < 2 or > 4)
+            throw new InvalidOperationException("Число значащих цифр должно быть от 2 до 4.");
+        if (!draft.TryGetScaleLength(out double scaleLength))
+            throw new InvalidOperationException("Длина масштабной линейки должна быть от 0,01 до 1 000 000 мкм.");
+        if (draft.SelectedLineColor is null || !Enum.IsDefined(draft.ResultFormat))
+            throw new InvalidOperationException("Выберите цвет линий и формат результата.");
+
+        _preferences.MeasurementSignificantDigits = draft.SignificantDigits;
+        _preferences.MeasurementLineColorHex = draft.SelectedLineColor.Hex;
+        _preferences.ScaleBarLengthMicrometers = scaleLength;
+        _preferences.MeasurementResultFileFormat = draft.ResultFormat;
+        _preferences.Save();
+        OnPropertyChanged(nameof(MeasurementSignificantDigits));
+        OnPropertyChanged(nameof(MeasurementLineColor));
+        OnPropertyChanged(nameof(ScaleBarLengthMicrometers));
+    }
+
+    private static Color ParseColorHex(string hex)
+    {
+        string digits = hex.TrimStart('#');
+        if (digits.Length == 6)
+            return Color.FromRgb(
+                Convert.ToByte(digits[..2], 16), Convert.ToByte(digits[2..4], 16), Convert.ToByte(digits[4..6], 16));
+        if (digits.Length == 8)
+            return Color.FromArgb(
+                Convert.ToByte(digits[..2], 16), Convert.ToByte(digits[2..4], 16),
+                Convert.ToByte(digits[4..6], 16), Convert.ToByte(digits[6..8], 16));
+        return Colors.Yellow;
+    }
 
     public FilesSettingsDraft CreateFilesSettingsDraft() => new(
         _preferences.SessionDirectory,

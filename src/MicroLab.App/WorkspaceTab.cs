@@ -10,10 +10,125 @@ namespace MicroLab.App;
 public abstract class WorkspaceTab(string header, bool canClose) : INotifyPropertyChanged
 {
     private Rect _viewportRect = new(0, 0, 1, 1);
+    private Guid? _selectedLineId;
+    private Guid? _selectedCircleId;
+    private Guid? _selectedEllipseId;
+    private Guid? _selectedFreeContourId;
+    private Guid? _selectedRectangleId;
+    private Guid? _selectedPolylineId;
+    private bool _scaleBarVisible;
+    private bool _scaleBarSelected;
+    private Point? _scaleBarPosition;
 
     public string Header { get; } = header;
     public bool CanClose { get; } = canClose;
     public ObservableCollection<LineMeasurement> LineMeasurements { get; } = [];
+    public ObservableCollection<CircleMeasurement> CircleMeasurements { get; } = [];
+    public ObservableCollection<EllipseMeasurement> EllipseMeasurements { get; } = [];
+    public ObservableCollection<FreeContourMeasurement> FreeContourMeasurements { get; } = [];
+    public ObservableCollection<RectangleMeasurement> RectangleMeasurements { get; } = [];
+    public ObservableCollection<PolylineMeasurement> PolylineMeasurements { get; } = [];
+
+    public Guid? SelectedRectangleId
+    {
+        get => _selectedRectangleId;
+        set
+        {
+            if (_selectedRectangleId == value) return;
+            _selectedRectangleId = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public Guid? SelectedPolylineId
+    {
+        get => _selectedPolylineId;
+        set
+        {
+            if (_selectedPolylineId == value) return;
+            _selectedPolylineId = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public bool ScaleBarVisible
+    {
+        get => _scaleBarVisible;
+        set
+        {
+            if (_scaleBarVisible == value) return;
+            _scaleBarVisible = value;
+            if (!value) ScaleBarSelected = false;
+            OnPropertyChanged();
+        }
+    }
+
+    public bool ScaleBarSelected
+    {
+        get => _scaleBarSelected;
+        set
+        {
+            if (_scaleBarSelected == value) return;
+            _scaleBarSelected = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Положение начала масштабной линейки в нормализованных координатах области просмотра.</summary>
+    public Point? ScaleBarPosition
+    {
+        get => _scaleBarPosition;
+        set
+        {
+            if (_scaleBarPosition == value) return;
+            _scaleBarPosition = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public Guid? SelectedFreeContourId
+    {
+        get => _selectedFreeContourId;
+        set
+        {
+            if (_selectedFreeContourId == value) return;
+            _selectedFreeContourId = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public Guid? SelectedEllipseId
+    {
+        get => _selectedEllipseId;
+        set
+        {
+            if (_selectedEllipseId == value) return;
+            _selectedEllipseId = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public Guid? SelectedCircleId
+    {
+        get => _selectedCircleId;
+        set
+        {
+            if (_selectedCircleId == value) return;
+            _selectedCircleId = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public Guid? SelectedLineId
+    {
+        get => _selectedLineId;
+        set
+        {
+            if (_selectedLineId == value) return;
+            _selectedLineId = value;
+            OnPropertyChanged();
+        }
+    }
 
     /// <summary>Нормализованная область изображения, видимая в главном окне.</summary>
     public Rect ViewportRect

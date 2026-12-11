@@ -12,6 +12,14 @@ public enum ImageFileFormat
     Tiff,
 }
 
+public enum MeasurementResultFormat
+{
+    Markdown,
+    Text,
+    Csv,
+    Excel,
+}
+
 internal sealed class AppPreferences
 {
     public AppPreferences() { }
@@ -21,6 +29,10 @@ internal sealed class AppPreferences
     public string SnapshotPrefix { get; set; } = "snap";
     public ImageFileFormat SnapshotFormat { get; set; } = ImageFileFormat.Png;
     public int CurrentObjectiveMagnification { get; set; } = 4;
+    public int MeasurementSignificantDigits { get; set; } = 2;
+    public string MeasurementLineColorHex { get; set; } = "#FFFFFF00";
+    public double ScaleBarLengthMicrometers { get; set; } = 10;
+    public MeasurementResultFormat MeasurementResultFileFormat { get; set; } = MeasurementResultFormat.Markdown;
     public string? CameraProvider { get; set; }
     public string? CameraId { get; set; }
     public bool AutoExposureOnStartup { get; set; } = true;
@@ -61,6 +73,16 @@ internal sealed class AppPreferences
                 preferences.SnapshotFormat = ImageFileFormat.Png;
             if (preferences.CurrentObjectiveMagnification is not (4 or 10 or 20 or 40 or 100))
                 preferences.CurrentObjectiveMagnification = 4;
+            if (preferences.MeasurementSignificantDigits is < 2 or > 4)
+                preferences.MeasurementSignificantDigits = 2;
+            if (!MeasurementSettingsDraft.LineColors.Any(option =>
+                string.Equals(option.Hex, preferences.MeasurementLineColorHex, StringComparison.OrdinalIgnoreCase)))
+                preferences.MeasurementLineColorHex = "#FFFFFF00";
+            if (!double.IsFinite(preferences.ScaleBarLengthMicrometers) ||
+                preferences.ScaleBarLengthMicrometers < 0.01 || preferences.ScaleBarLengthMicrometers > 1_000_000)
+                preferences.ScaleBarLengthMicrometers = 10;
+            if (!Enum.IsDefined(preferences.MeasurementResultFileFormat))
+                preferences.MeasurementResultFileFormat = MeasurementResultFormat.Markdown;
             preferences.Calibrations ??= [];
             return preferences;
         }

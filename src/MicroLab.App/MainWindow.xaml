@@ -58,7 +58,29 @@
                             ViewportRect="{Binding ViewportRect, Mode=TwoWay}"
                             LineMeasurements="{Binding LineMeasurements}"
                             IsLineMeasurementMode="{Binding DataContext.IsLineMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                            MicrometersPerPixel="{Binding DataContext.CurrentMicrometersPerPixel, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"/>
+                            MicrometersPerPixel="{Binding DataContext.CurrentMicrometersPerPixel, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                            SelectedLineId="{Binding SelectedLineId, Mode=TwoWay}"
+                            CircleMeasurements="{Binding CircleMeasurements}"
+                            IsCircleMeasurementMode="{Binding DataContext.IsCircleMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                            SelectedCircleId="{Binding SelectedCircleId, Mode=TwoWay}"
+                            EllipseMeasurements="{Binding EllipseMeasurements}"
+                            IsEllipseMeasurementMode="{Binding DataContext.IsEllipseMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                            SelectedEllipseId="{Binding SelectedEllipseId, Mode=TwoWay}"
+                            FreeContourMeasurements="{Binding FreeContourMeasurements}"
+                            IsFreeContourMeasurementMode="{Binding DataContext.IsFreeContourMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                            SelectedFreeContourId="{Binding SelectedFreeContourId, Mode=TwoWay}"
+                            RectangleMeasurements="{Binding RectangleMeasurements}"
+                            IsRectangleMeasurementMode="{Binding DataContext.IsRectangleMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                            SelectedRectangleId="{Binding SelectedRectangleId, Mode=TwoWay}"
+                            PolylineMeasurements="{Binding PolylineMeasurements}"
+                            IsPolylineMeasurementMode="{Binding DataContext.IsPolylineMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                            SelectedPolylineId="{Binding SelectedPolylineId, Mode=TwoWay}"
+                            ScaleBarVisible="{Binding ScaleBarVisible, Mode=TwoWay}"
+                            ScaleBarSelected="{Binding ScaleBarSelected, Mode=TwoWay}"
+                            ScaleBarPosition="{Binding ScaleBarPosition, Mode=TwoWay}"
+                            SignificantDigits="{Binding DataContext.MeasurementSignificantDigits, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                            MeasurementLineColor="{Binding DataContext.MeasurementLineColor, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                            ScaleBarLengthMicrometers="{Binding DataContext.ScaleBarLengthMicrometers, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"/>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:SnapshotTab}">
             <wpf:ZoomImageView HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
@@ -67,6 +89,28 @@
                                LineMeasurements="{Binding LineMeasurements}"
                                IsLineMeasurementMode="{Binding DataContext.IsLineMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
                                MicrometersPerPixel="{Binding DataContext.CurrentMicrometersPerPixel, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                               SelectedLineId="{Binding SelectedLineId, Mode=TwoWay}"
+                               CircleMeasurements="{Binding CircleMeasurements}"
+                               IsCircleMeasurementMode="{Binding DataContext.IsCircleMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                               SelectedCircleId="{Binding SelectedCircleId, Mode=TwoWay}"
+                               EllipseMeasurements="{Binding EllipseMeasurements}"
+                               IsEllipseMeasurementMode="{Binding DataContext.IsEllipseMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                               SelectedEllipseId="{Binding SelectedEllipseId, Mode=TwoWay}"
+                               FreeContourMeasurements="{Binding FreeContourMeasurements}"
+                               IsFreeContourMeasurementMode="{Binding DataContext.IsFreeContourMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                               SelectedFreeContourId="{Binding SelectedFreeContourId, Mode=TwoWay}"
+                               RectangleMeasurements="{Binding RectangleMeasurements}"
+                               IsRectangleMeasurementMode="{Binding DataContext.IsRectangleMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                               SelectedRectangleId="{Binding SelectedRectangleId, Mode=TwoWay}"
+                               PolylineMeasurements="{Binding PolylineMeasurements}"
+                               IsPolylineMeasurementMode="{Binding DataContext.IsPolylineMeasurementMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                               SelectedPolylineId="{Binding SelectedPolylineId, Mode=TwoWay}"
+                               ScaleBarVisible="{Binding ScaleBarVisible, Mode=TwoWay}"
+                               ScaleBarSelected="{Binding ScaleBarSelected, Mode=TwoWay}"
+                               ScaleBarPosition="{Binding ScaleBarPosition, Mode=TwoWay}"
+                               SignificantDigits="{Binding DataContext.MeasurementSignificantDigits, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                               MeasurementLineColor="{Binding DataContext.MeasurementLineColor, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                               ScaleBarLengthMicrometers="{Binding DataContext.ScaleBarLengthMicrometers, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
                                Background="#17191C"/>
         </DataTemplate>
         <DataTemplate x:Key="RecordIconTemplate">
@@ -113,6 +157,7 @@
                 <MenuItem Header="Файлы..." Click="FilesSettings_Click"/>
                 <MenuItem Header="Папка видеозаписей..." Click="SettingsFolders_Click"/>
                 <MenuItem Header="Калибровка..." Click="Calibration_Click"/>
+                <MenuItem Header="Измерения..." Click="MeasurementSettings_Click"/>
             </MenuItem>
             <MenuItem Header="Помощь">
                 <MenuItem Header="О программе..." Click="About_Click"/>
@@ -270,12 +315,33 @@
                                               IsEnabled="{Binding CanMeasureLine}"
                                               ToolTip="{Binding LineMeasurementToolTip}"
                                               ToolTipService.ShowOnDisabled="True"/>
-                                <Button Content="Окружность" Margin="2" Padding="8,6" IsEnabled="False"
-                                        ToolTip="Измерение окружности — будет реализовано позже."/>
-                                <Button Content="Эллипс" Margin="2" Padding="8,6" IsEnabled="False"
-                                        ToolTip="Измерение эллипса — будет реализовано позже."/>
-                                <Button Content="Произвольный контур" Margin="2" Padding="8,6" IsEnabled="False"
-                                        ToolTip="Измерение по произвольному контуру — будет реализовано позже."/>
+                                <ToggleButton Content="Окружность" Margin="2" Padding="8,6"
+                                              IsChecked="{Binding IsCircleMeasurementMode, Mode=TwoWay}"
+                                              IsEnabled="{Binding CanMeasureLine}"
+                                              ToolTip="Задайте окружность тремя щелчками левой кнопкой мыши."/>
+                                <ToggleButton Content="Эллипс" Margin="2" Padding="8,6"
+                                              IsChecked="{Binding IsEllipseMeasurementMode, Mode=TwoWay}"
+                                              IsEnabled="{Binding CanMeasureLine}"
+                                              ToolTip="Поставьте пять точек на контуре эллипса. На выбранном эллипсе перетаскивайте ручки осей: вдоль оси меняется её размер, поперёк — поворот."/>
+                                <ToggleButton Content="Произвольный контур" Margin="2" Padding="8,6"
+                                              IsChecked="{Binding IsFreeContourMeasurementMode, Mode=TwoWay}"
+                                              IsEnabled="{Binding CanMeasureLine}"
+                                              ToolTip="ЛКМ добавляет узлы ломаной; ПКМ замыкает и завершает контур. Площадь показана в мкм²."/>
+                                <ToggleButton Content="Прямоугольник" Margin="2" Padding="8,6"
+                                              IsChecked="{Binding IsRectangleMeasurementMode, Mode=TwoWay}"
+                                              IsEnabled="{Binding CanMeasureLine}"
+                                              ToolTip="Задайте две диагональные точки. Перетаскивайте маркеры: вдоль оси меняется размер, поперёк — поворот."/>
+                                <ToggleButton Content="Ломаная" Margin="2" Padding="8,6"
+                                              IsChecked="{Binding IsPolylineMeasurementMode, Mode=TwoWay}"
+                                              IsEnabled="{Binding CanMeasureLine}"
+                                              ToolTip="ЛКМ добавляет узлы; ПКМ завершает ломаную. Отображается её длина в мкм."/>
+                                <Button Content="Очистить" Margin="2" Padding="8,6"
+                                        Command="{Binding ClearMeasurementsCommand}"
+                                        ToolTip="Удалить все измерения, сохранив масштабную линейку."/>
+                                <ToggleButton Content="Шкала" Margin="2" Padding="8,6"
+                                              IsChecked="{Binding SelectedWorkspaceTab.ScaleBarVisible, Mode=TwoWay}"
+                                              IsEnabled="{Binding CanMeasureLine}"
+                                              ToolTip="Показать или скрыть масштабную линейку (по умолчанию 10 мкм); перетащите её, чтобы переместить."/>
                             </UniformGrid>
                         </Expander>
 

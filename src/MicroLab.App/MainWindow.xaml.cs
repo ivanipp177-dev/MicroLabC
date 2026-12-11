@@ -1,7 +1,13 @@
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
+using MicroLab.Wpf;
 using Microsoft.Win32;
 
 namespace MicroLab.App;
@@ -14,7 +20,38 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = _vm = vm;
+        PreviewMouseDown += OnWindowPreviewMouseDown;
+        PreviewKeyDown += OnWindowPreviewKeyDown;
         Closing += (_, _) => _vm.Dispose();
+    }
+
+    private void OnWindowPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!IsInsideImageViewer(e.OriginalSource as DependencyObject))
+            _vm.DeselectSelectedMeasurement();
+    }
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Delete || Keyboard.FocusedElement is TextBoxBase || Keyboard.FocusedElement is PasswordBox) return;
+        if (_vm.DeleteSelectedMeasurement()) e.Handled = true;
+    }
+
+    private static bool IsInsideImageViewer(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source is ZoomImageView || source is CameraView) return true;
+            if (source is Visual || source is Visual3D)
+                source = VisualTreeHelper.GetParent(source);
+            else if (source is FrameworkContentElement frameworkContent)
+                source = frameworkContent.Parent;
+            else if (source is ContentElement content)
+                source = ContentOperations.GetParent(content);
+            else
+                source = LogicalTreeHelper.GetParent(source);
+        }
+        return false;
     }
 
     private void BrowseFolder_Click(object sender, RoutedEventArgs e) => ChooseOutputFolder();
@@ -45,6 +82,13 @@ public partial class MainWindow : Window
             RunFileAction(() => _vm.ApplyFilesSettings(dialog.Settings));
     }
 
+    private void MeasurementSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new MeasurementSettingsWindow(_vm.CreateMeasurementSettingsDraft()) { Owner = this };
+        if (dialog.ShowDialog() == true)
+            RunFileAction(() => _vm.ApplyMeasurementSettings(dialog.Settings));
+    }
+
     private void OpenImage_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFileDialog
@@ -59,7 +103,15 @@ public partial class MainWindow : Window
         RunFileAction(() => _vm.OpenImage(dlg.FileName));
     }
 
-    private void Save_Click(object sender, RoutedEventArgs e) => RunFileAction(() => _vm.SaveSelected());
+    private void Save_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.HasMeasurementOverlay)
+        {
+            SaveAs_Click(sender, e);
+            return;
+        }
+        RunFileAction(() => _vm.SaveSelected());
+    }
 
     private void SaveAs_Click(object sender, RoutedEventArgs e)
     {
