@@ -1,54 +1,100 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
-using MicroLab.Wpf;
 using System.Windows.Media.Imaging;
+using MicroLab.Wpf;
+using MicroLab.Measurement;
+using DomainLineMeasurement = MicroLab.Measurement.LineMeasurement;
+using DomainCircleMeasurement = MicroLab.Measurement.CircleMeasurement;
+using DomainEllipseMeasurement = MicroLab.Measurement.EllipseMeasurement;
+using DomainFreeContourMeasurement = MicroLab.Measurement.FreeContourMeasurement;
+using DomainRectangleMeasurement = MicroLab.Measurement.RectangleMeasurement;
+using DomainPolylineMeasurement = MicroLab.Measurement.PolylineMeasurement;
 
 namespace MicroLab.App;
 
-public abstract class WorkspaceTab(string header, bool canClose) : INotifyPropertyChanged
+public abstract class WorkspaceTab : INotifyPropertyChanged
 {
     private Rect _viewportRect = new(0, 0, 1, 1);
-    private Guid? _selectedLineId;
-    private Guid? _selectedCircleId;
-    private Guid? _selectedEllipseId;
-    private Guid? _selectedFreeContourId;
-    private Guid? _selectedRectangleId;
-    private Guid? _selectedPolylineId;
     private bool _scaleBarVisible;
     private bool _scaleBarSelected;
     private Point? _scaleBarPosition;
+    private bool _synchronizingMeasurements;
+    private Guid? _selectedMeasurementId;
 
-    public string Header { get; } = header;
-    public bool CanClose { get; } = canClose;
-    public ObservableCollection<LineMeasurement> LineMeasurements { get; } = [];
-    public ObservableCollection<CircleMeasurement> CircleMeasurements { get; } = [];
-    public ObservableCollection<EllipseMeasurement> EllipseMeasurements { get; } = [];
-    public ObservableCollection<FreeContourMeasurement> FreeContourMeasurements { get; } = [];
-    public ObservableCollection<RectangleMeasurement> RectangleMeasurements { get; } = [];
-    public ObservableCollection<PolylineMeasurement> PolylineMeasurements { get; } = [];
+    protected WorkspaceTab(string header, bool canClose)
+    {
+        Header = header;
+        CanClose = canClose;
+        Measurements.CollectionChanged += OnMeasurementsChanged;
+        LineMeasurements.CollectionChanged += (_, e) => OnLegacyCollectionChanged(LineMeasurements, e);
+        CircleMeasurements.CollectionChanged += (_, e) => OnLegacyCollectionChanged(CircleMeasurements, e);
+        EllipseMeasurements.CollectionChanged += (_, e) => OnLegacyCollectionChanged(EllipseMeasurements, e);
+        FreeContourMeasurements.CollectionChanged += (_, e) => OnLegacyCollectionChanged(FreeContourMeasurements, e);
+        RectangleMeasurements.CollectionChanged += (_, e) => OnLegacyCollectionChanged(RectangleMeasurements, e);
+        PolylineMeasurements.CollectionChanged += (_, e) => OnLegacyCollectionChanged(PolylineMeasurements, e);
+    }
+
+    public string Header { get; }
+    public bool CanClose { get; }
+
+    /// <summary>Единая коллекция измерительных фигур документа.</summary>
+    public ObservableCollection<IMeasurementFigure> Measurements { get; } = [];
+
+    // Transitional typed views retained for the existing WPF control bindings.
+    // They mirror Measurements and will be removed when ZoomImageView migrates to the unified collection.
+    public ObservableCollection<DomainLineMeasurement> LineMeasurements { get; } = [];
+    public ObservableCollection<DomainCircleMeasurement> CircleMeasurements { get; } = [];
+    public ObservableCollection<DomainEllipseMeasurement> EllipseMeasurements { get; } = [];
+    public ObservableCollection<DomainFreeContourMeasurement> FreeContourMeasurements { get; } = [];
+    public ObservableCollection<DomainRectangleMeasurement> RectangleMeasurements { get; } = [];
+    public ObservableCollection<DomainPolylineMeasurement> PolylineMeasurements { get; } = [];
+
+    /// <summary>Единый идентификатор выбранной измерительной фигуры.</summary>
+    public Guid? SelectedMeasurementId
+    {
+        get => _selectedMeasurementId;
+        set
+        {
+            if (_selectedMeasurementId == value) return;
+            _selectedMeasurementId = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SelectedLineId));
+            OnPropertyChanged(nameof(SelectedCircleId));
+            OnPropertyChanged(nameof(SelectedEllipseId));
+            OnPropertyChanged(nameof(SelectedFreeContourId));
+            OnPropertyChanged(nameof(SelectedRectangleId));
+            OnPropertyChanged(nameof(SelectedPolylineId));
+        }
+    }
+
+    private Guid? GetSelectedId<T>() where T : class, IMeasurementFigure =>
+        _selectedMeasurementId is { } id && Measurements.Any(item => item.Id == id && item is T) ? id : null;
+
+    private void SetSelectedId<T>(Guid? id) where T : class, IMeasurementFigure
+    {
+        if (id is { } selectedId)
+        {
+            if (Measurements.Any(item => item.Id == selectedId && item is T)) SelectedMeasurementId = selectedId;
+        }
+        else if (GetSelectedId<T>() is not null)
+        {
+            SelectedMeasurementId = null;
+        }
+    }
 
     public Guid? SelectedRectangleId
     {
-        get => _selectedRectangleId;
-        set
-        {
-            if (_selectedRectangleId == value) return;
-            _selectedRectangleId = value;
-            OnPropertyChanged();
-        }
+        get => GetSelectedId<DomainRectangleMeasurement>();
+        set => SetSelectedId<DomainRectangleMeasurement>(value);
     }
 
     public Guid? SelectedPolylineId
     {
-        get => _selectedPolylineId;
-        set
-        {
-            if (_selectedPolylineId == value) return;
-            _selectedPolylineId = value;
-            OnPropertyChanged();
-        }
+        get => GetSelectedId<DomainPolylineMeasurement>();
+        set => SetSelectedId<DomainPolylineMeasurement>(value);
     }
 
     public bool ScaleBarVisible
@@ -88,46 +134,26 @@ public abstract class WorkspaceTab(string header, bool canClose) : INotifyProper
 
     public Guid? SelectedFreeContourId
     {
-        get => _selectedFreeContourId;
-        set
-        {
-            if (_selectedFreeContourId == value) return;
-            _selectedFreeContourId = value;
-            OnPropertyChanged();
-        }
+        get => GetSelectedId<DomainFreeContourMeasurement>();
+        set => SetSelectedId<DomainFreeContourMeasurement>(value);
     }
 
     public Guid? SelectedEllipseId
     {
-        get => _selectedEllipseId;
-        set
-        {
-            if (_selectedEllipseId == value) return;
-            _selectedEllipseId = value;
-            OnPropertyChanged();
-        }
+        get => GetSelectedId<DomainEllipseMeasurement>();
+        set => SetSelectedId<DomainEllipseMeasurement>(value);
     }
 
     public Guid? SelectedCircleId
     {
-        get => _selectedCircleId;
-        set
-        {
-            if (_selectedCircleId == value) return;
-            _selectedCircleId = value;
-            OnPropertyChanged();
-        }
+        get => GetSelectedId<DomainCircleMeasurement>();
+        set => SetSelectedId<DomainCircleMeasurement>(value);
     }
 
     public Guid? SelectedLineId
     {
-        get => _selectedLineId;
-        set
-        {
-            if (_selectedLineId == value) return;
-            _selectedLineId = value;
-            OnPropertyChanged();
-        }
+        get => GetSelectedId<DomainLineMeasurement>();
+        set => SetSelectedId<DomainLineMeasurement>(value);
     }
 
     /// <summary>Нормализованная область изображения, видимая в главном окне.</summary>
@@ -140,6 +166,180 @@ public abstract class WorkspaceTab(string header, bool canClose) : INotifyProper
             _viewportRect = value;
             OnPropertyChanged();
         }
+    }
+
+    private void OnLegacyCollectionChanged<T>(ObservableCollection<T> source,
+        NotifyCollectionChangedEventArgs e) where T : IMeasurementFigure
+    {
+        if (_synchronizingMeasurements) return;
+        _synchronizingMeasurements = true;
+        try
+        {
+            switch (e.Action)
+            {
+                case NotifyCollectionChangedAction.Add:
+                    foreach (T item in e.NewItems!.Cast<T>()) Measurements.Add(item);
+                    break;
+                case NotifyCollectionChangedAction.Remove:
+                    foreach (T item in e.OldItems!.Cast<T>()) RemoveFigure(item);
+                    break;
+                case NotifyCollectionChangedAction.Replace:
+                {
+                    T[] oldItems = e.OldItems!.Cast<T>().ToArray();
+                    T[] newItems = e.NewItems!.Cast<T>().ToArray();
+                    for (int i = 0; i < Math.Min(oldItems.Length, newItems.Length); i++)
+                        ReplaceFigure(oldItems[i], newItems[i]);
+                    for (int i = newItems.Length; i < oldItems.Length; i++) RemoveFigure(oldItems[i]);
+                    for (int i = oldItems.Length; i < newItems.Length; i++) Measurements.Add(newItems[i]);
+                    break;
+                }
+                case NotifyCollectionChangedAction.Reset:
+                    foreach (IMeasurementFigure item in Measurements.Where(item => item.GetType() == typeof(T)).ToArray())
+                        Measurements.Remove(item);
+                    break;
+            }
+        }
+        finally
+        {
+            _synchronizingMeasurements = false;
+        }
+    }
+
+    private void OnMeasurementsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_synchronizingMeasurements) return;
+        _synchronizingMeasurements = true;
+        try
+        {
+            switch (e.Action)
+            {
+                case NotifyCollectionChangedAction.Add:
+                    foreach (IMeasurementFigure item in e.NewItems!.Cast<IMeasurementFigure>()) AddToTypedCollection(item);
+                    break;
+                case NotifyCollectionChangedAction.Remove:
+                    foreach (IMeasurementFigure item in e.OldItems!.Cast<IMeasurementFigure>())
+                    {
+                        RemoveFromTypedCollection(item);
+                        if (_selectedMeasurementId == item.Id) SelectedMeasurementId = null;
+                    }
+                    break;
+                case NotifyCollectionChangedAction.Replace:
+                {
+                    IMeasurementFigure[] oldItems = e.OldItems!.Cast<IMeasurementFigure>().ToArray();
+                    IMeasurementFigure[] newItems = e.NewItems!.Cast<IMeasurementFigure>().ToArray();
+                    for (int i = 0; i < Math.Min(oldItems.Length, newItems.Length); i++)
+                        ReplaceInTypedCollection(oldItems[i], newItems[i]);
+                    for (int i = newItems.Length; i < oldItems.Length; i++) RemoveFromTypedCollection(oldItems[i]);
+                    for (int i = oldItems.Length; i < newItems.Length; i++) AddToTypedCollection(newItems[i]);
+                    break;
+                }
+                case NotifyCollectionChangedAction.Reset:
+                    SelectedMeasurementId = null;
+                    LineMeasurements.Clear();
+                    CircleMeasurements.Clear();
+                    EllipseMeasurements.Clear();
+                    FreeContourMeasurements.Clear();
+                    RectangleMeasurements.Clear();
+                    PolylineMeasurements.Clear();
+                    break;
+            }
+        }
+        finally
+        {
+            _synchronizingMeasurements = false;
+        }
+    }
+
+    private void RemoveFigure(IMeasurementFigure figure)
+    {
+        int index = -1;
+        for (int i = 0; i < Measurements.Count; i++)
+        {
+            if (Measurements[i].GetType() == figure.GetType() && Measurements[i].Id == figure.Id)
+            {
+                index = i;
+                break;
+            }
+        }
+        if (index >= 0) Measurements.RemoveAt(index);
+        if (_selectedMeasurementId == figure.Id) SelectedMeasurementId = null;
+    }
+
+    private void ReplaceFigure(IMeasurementFigure oldFigure, IMeasurementFigure newFigure)
+    {
+        int index = FindFigureIndex(oldFigure);
+        if (index < 0) Measurements.Add(newFigure);
+        else Measurements[index] = newFigure;
+    }
+
+    private int FindFigureIndex(IMeasurementFigure figure)
+    {
+        for (int i = 0; i < Measurements.Count; i++)
+            if (Measurements[i].GetType() == figure.GetType() && Measurements[i].Id == figure.Id) return i;
+        return -1;
+    }
+
+    private void ReplaceInTypedCollection(IMeasurementFigure oldFigure, IMeasurementFigure newFigure)
+    {
+        if (oldFigure.GetType() != newFigure.GetType())
+        {
+            RemoveFromTypedCollection(oldFigure);
+            AddToTypedCollection(newFigure);
+            return;
+        }
+
+        switch (newFigure)
+        {
+            case DomainLineMeasurement item: ReplaceById(LineMeasurements, item); break;
+            case DomainCircleMeasurement item: ReplaceById(CircleMeasurements, item); break;
+            case DomainEllipseMeasurement item: ReplaceById(EllipseMeasurements, item); break;
+            case DomainFreeContourMeasurement item: ReplaceById(FreeContourMeasurements, item); break;
+            case DomainRectangleMeasurement item: ReplaceById(RectangleMeasurements, item); break;
+            case DomainPolylineMeasurement item: ReplaceById(PolylineMeasurements, item); break;
+        }
+    }
+
+    private static void ReplaceById<T>(ObservableCollection<T> collection, T figure)
+        where T : IMeasurementFigure
+    {
+        for (int i = 0; i < collection.Count; i++)
+            if (collection[i].Id == figure.Id) { collection[i] = figure; return; }
+        collection.Add(figure);
+    }
+
+    private void AddToTypedCollection(IMeasurementFigure figure)
+    {
+        switch (figure)
+        {
+            case DomainLineMeasurement item: LineMeasurements.Add(item); break;
+            case DomainCircleMeasurement item: CircleMeasurements.Add(item); break;
+            case DomainEllipseMeasurement item: EllipseMeasurements.Add(item); break;
+            case DomainFreeContourMeasurement item: FreeContourMeasurements.Add(item); break;
+            case DomainRectangleMeasurement item: RectangleMeasurements.Add(item); break;
+            case DomainPolylineMeasurement item: PolylineMeasurements.Add(item); break;
+        }
+    }
+
+    private void RemoveFromTypedCollection(IMeasurementFigure figure)
+    {
+        switch (figure)
+        {
+            case DomainLineMeasurement item: RemoveById(LineMeasurements, item); break;
+            case DomainCircleMeasurement item: RemoveById(CircleMeasurements, item); break;
+            case DomainEllipseMeasurement item: RemoveById(EllipseMeasurements, item); break;
+            case DomainFreeContourMeasurement item: RemoveById(FreeContourMeasurements, item); break;
+            case DomainRectangleMeasurement item: RemoveById(RectangleMeasurements, item); break;
+            case DomainPolylineMeasurement item: RemoveById(PolylineMeasurements, item); break;
+        }
+    }
+
+    private static void RemoveById<T>(ObservableCollection<T> collection, T figure)
+        where T : IMeasurementFigure
+    {
+        int index = -1;
+        for (int i = 0; i < collection.Count; i++)
+            if (collection[i].Id == figure.Id) { index = i; break; }
+        if (index >= 0) collection.RemoveAt(index);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

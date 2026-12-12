@@ -1,4 +1,4 @@
-namespace MicroLab.Wpf;
+namespace MicroLab.Measurement;
 
 /// <summary>Измеренная окружность в нормализованных координатах изображения.</summary>
 public sealed record CircleMeasurement(
@@ -6,4 +6,4 @@ public sealed record CircleMeasurement(
     double CenterX,
     double CenterY,
     double RadiusFraction,
-    double RadiusMicrometers);
+    double RadiusMicrometers) : IMeasurementFigure;

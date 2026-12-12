@@ -9,6 +9,13 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
+using MicroLab.Measurement;
+using DomainLineMeasurement = MicroLab.Measurement.LineMeasurement;
+using DomainCircleMeasurement = MicroLab.Measurement.CircleMeasurement;
+using DomainEllipseMeasurement = MicroLab.Measurement.EllipseMeasurement;
+using DomainFreeContourMeasurement = MicroLab.Measurement.FreeContourMeasurement;
+using DomainRectangleMeasurement = MicroLab.Measurement.RectangleMeasurement;
+using DomainPolylineMeasurement = MicroLab.Measurement.PolylineMeasurement;
 namespace MicroLab.Wpf;
 
 /// <summary>Показывает изображение по размеру области просмотра; колесо меняет масштаб вокруг курсора.</summary>
@@ -23,69 +30,20 @@ public sealed class ZoomImageView : Border
     public static readonly DependencyProperty ViewportRectProperty = DependencyProperty.Register(
         nameof(ViewportRect), typeof(Rect), typeof(ZoomImageView),
         new FrameworkPropertyMetadata(new Rect(0, 0, 1, 1)));
-    public static readonly DependencyProperty LineMeasurementsProperty = DependencyProperty.Register(
-        nameof(LineMeasurements), typeof(ObservableCollection<LineMeasurement>), typeof(ZoomImageView),
-        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).SetLineMeasurements(
-            (ObservableCollection<LineMeasurement>?)e.OldValue, (ObservableCollection<LineMeasurement>?)e.NewValue)));
-    public static readonly DependencyProperty IsLineMeasurementModeProperty = DependencyProperty.Register(
-        nameof(IsLineMeasurementMode), typeof(bool), typeof(ZoomImageView),
-        new PropertyMetadata(false, (d, e) => ((ZoomImageView)d).UpdateMeasurementCursor()));
+    public static readonly DependencyProperty MeasurementsProperty = DependencyProperty.Register(
+        nameof(Measurements), typeof(ObservableCollection<IMeasurementFigure>), typeof(ZoomImageView),
+        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).SetMeasurements(
+            (ObservableCollection<IMeasurementFigure>?)e.OldValue,
+            (ObservableCollection<IMeasurementFigure>?)e.NewValue)));
+    public static readonly DependencyProperty ActiveMeasurementToolProperty = DependencyProperty.Register(
+        nameof(ActiveMeasurementTool), typeof(MeasurementToolKind), typeof(ZoomImageView),
+        new PropertyMetadata(MeasurementToolKind.None, (d, e) => ((ZoomImageView)d).UpdateMeasurementCursor()));
+    public static readonly DependencyProperty SelectedMeasurementIdProperty = DependencyProperty.Register(
+        nameof(SelectedMeasurementId), typeof(Guid?), typeof(ZoomImageView),
+        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).InvalidateVisual()));
     public static readonly DependencyProperty MicrometersPerPixelProperty = DependencyProperty.Register(
         nameof(MicrometersPerPixel), typeof(double), typeof(ZoomImageView),
         new PropertyMetadata(0d, (d, e) => ((ZoomImageView)d).InvalidateVisual()));
-    public static readonly DependencyProperty SelectedLineIdProperty = DependencyProperty.Register(
-        nameof(SelectedLineId), typeof(Guid?), typeof(ZoomImageView),
-        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).InvalidateVisual()));
-    public static readonly DependencyProperty CircleMeasurementsProperty = DependencyProperty.Register(
-        nameof(CircleMeasurements), typeof(ObservableCollection<CircleMeasurement>), typeof(ZoomImageView),
-        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).SetCircleMeasurements(
-            (ObservableCollection<CircleMeasurement>?)e.OldValue, (ObservableCollection<CircleMeasurement>?)e.NewValue)));
-    public static readonly DependencyProperty IsCircleMeasurementModeProperty = DependencyProperty.Register(
-        nameof(IsCircleMeasurementMode), typeof(bool), typeof(ZoomImageView),
-        new PropertyMetadata(false, (d, e) => ((ZoomImageView)d).UpdateMeasurementCursor()));
-    public static readonly DependencyProperty SelectedCircleIdProperty = DependencyProperty.Register(
-        nameof(SelectedCircleId), typeof(Guid?), typeof(ZoomImageView),
-        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).InvalidateVisual()));
-    public static readonly DependencyProperty EllipseMeasurementsProperty = DependencyProperty.Register(
-        nameof(EllipseMeasurements), typeof(ObservableCollection<EllipseMeasurement>), typeof(ZoomImageView),
-        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).SetEllipseMeasurements(
-            (ObservableCollection<EllipseMeasurement>?)e.OldValue, (ObservableCollection<EllipseMeasurement>?)e.NewValue)));
-    public static readonly DependencyProperty IsEllipseMeasurementModeProperty = DependencyProperty.Register(
-        nameof(IsEllipseMeasurementMode), typeof(bool), typeof(ZoomImageView),
-        new PropertyMetadata(false, (d, e) => ((ZoomImageView)d).UpdateMeasurementCursor()));
-    public static readonly DependencyProperty SelectedEllipseIdProperty = DependencyProperty.Register(
-        nameof(SelectedEllipseId), typeof(Guid?), typeof(ZoomImageView),
-        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).InvalidateVisual()));
-    public static readonly DependencyProperty FreeContourMeasurementsProperty = DependencyProperty.Register(
-        nameof(FreeContourMeasurements), typeof(ObservableCollection<FreeContourMeasurement>), typeof(ZoomImageView),
-        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).SetFreeContourMeasurements(
-            (ObservableCollection<FreeContourMeasurement>?)e.OldValue, (ObservableCollection<FreeContourMeasurement>?)e.NewValue)));
-    public static readonly DependencyProperty IsFreeContourMeasurementModeProperty = DependencyProperty.Register(
-        nameof(IsFreeContourMeasurementMode), typeof(bool), typeof(ZoomImageView),
-        new PropertyMetadata(false, (d, e) => ((ZoomImageView)d).UpdateMeasurementCursor()));
-    public static readonly DependencyProperty SelectedFreeContourIdProperty = DependencyProperty.Register(
-        nameof(SelectedFreeContourId), typeof(Guid?), typeof(ZoomImageView),
-        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).InvalidateVisual()));
-    public static readonly DependencyProperty RectangleMeasurementsProperty = DependencyProperty.Register(
-        nameof(RectangleMeasurements), typeof(ObservableCollection<RectangleMeasurement>), typeof(ZoomImageView),
-        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).SetRectangleMeasurements(
-            (ObservableCollection<RectangleMeasurement>?)e.OldValue, (ObservableCollection<RectangleMeasurement>?)e.NewValue)));
-    public static readonly DependencyProperty IsRectangleMeasurementModeProperty = DependencyProperty.Register(
-        nameof(IsRectangleMeasurementMode), typeof(bool), typeof(ZoomImageView),
-        new PropertyMetadata(false, (d, e) => ((ZoomImageView)d).UpdateMeasurementCursor()));
-    public static readonly DependencyProperty SelectedRectangleIdProperty = DependencyProperty.Register(
-        nameof(SelectedRectangleId), typeof(Guid?), typeof(ZoomImageView),
-        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).InvalidateVisual()));
-    public static readonly DependencyProperty PolylineMeasurementsProperty = DependencyProperty.Register(
-        nameof(PolylineMeasurements), typeof(ObservableCollection<PolylineMeasurement>), typeof(ZoomImageView),
-        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).SetPolylineMeasurements(
-            (ObservableCollection<PolylineMeasurement>?)e.OldValue, (ObservableCollection<PolylineMeasurement>?)e.NewValue)));
-    public static readonly DependencyProperty IsPolylineMeasurementModeProperty = DependencyProperty.Register(
-        nameof(IsPolylineMeasurementMode), typeof(bool), typeof(ZoomImageView),
-        new PropertyMetadata(false, (d, e) => ((ZoomImageView)d).UpdateMeasurementCursor()));
-    public static readonly DependencyProperty SelectedPolylineIdProperty = DependencyProperty.Register(
-        nameof(SelectedPolylineId), typeof(Guid?), typeof(ZoomImageView),
-        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).InvalidateVisual()));
     public static readonly DependencyProperty ScaleBarVisibleProperty = DependencyProperty.Register(
         nameof(ScaleBarVisible), typeof(bool), typeof(ZoomImageView),
         new PropertyMetadata(false, (d, e) => ((ZoomImageView)d).OnScaleBarVisibilityChanged((bool)e.NewValue)));
@@ -109,6 +67,12 @@ public sealed class ZoomImageView : Border
     private const double ZoomStep = 1.2;
     private const double MaxZoomFactor = 64;
     private readonly Grid _overlay = new() { Background = Brushes.Transparent };
+    private readonly LineMeasurementTool _lineMeasurementTool = new();
+    private readonly CircleMeasurementTool _circleMeasurementTool = new();
+    private readonly EllipseMeasurementTool _ellipseMeasurementTool = new();
+    private readonly RectangleMeasurementTool _rectangleMeasurementTool = new();
+    private readonly PolylineMeasurementTool _polylineMeasurementTool = new();
+    private readonly FreeContourMeasurementTool _freeContourMeasurementTool = new();
     private readonly ScrollBar _horizontalScrollBar = new()
     {
         Orientation = Orientation.Horizontal,
@@ -137,62 +101,17 @@ public sealed class ZoomImageView : Border
     private double _offsetX;
     private double _offsetY;
     private Size _lastViewportSize;
-    private enum LineHandle { Start, End, Center }
-    private enum CircleHandle { Top, Right, Bottom, Left, Center }
-    private enum EllipseHandle { Axis1Positive, Axis1Negative, Axis2Positive, Axis2Negative, Center }
-    private enum RectangleHandle { Axis1Positive, Axis1Negative, Axis2Positive, Axis2Negative, Center }
 
     private bool _isPanning;
     private bool _isDraggingScaleBar;
     private Point _scaleBarDragAnchor;
     private Point _scaleBarOriginalStart;
-    private bool _isDrawingLine;
     private bool _isDraggingLineHandle;
     private bool _isDraggingCircleHandle;
     private bool _isDraggingEllipseHandle;
-    private bool _isDraggingFreeContourNode;
-    private bool _isDraggingPolylineNode;
-    private bool _isDraggingRectangleHandle;
-    private Guid? _draggedRectangleId;
-    private RectangleHandle _draggedRectangleHandle;
-    private Point _rectangleDragAnchor;
-    private Point _rectangleOriginalCenter;
-    private double _rectangleOriginalHalfWidth;
-    private double _rectangleOriginalHalfHeight;
-    private double _rectangleOriginalAngle;
-    private Point? _pendingRectangleFirstPoint;
-    private string? _rectangleConstructionError;
-    private Guid? _draggedPolylineId;
-    private int _draggedPolylineNodeIndex = -1;
-    private readonly List<Point> _pendingPolylinePoints = [];
-    private string? _polylineConstructionError;
-    private Guid? _draggedFreeContourId;
-    private int _draggedFreeContourNodeIndex = -1;
-    private readonly List<Point> _pendingFreeContourPoints = [];
-    private string? _freeContourConstructionError;
     private Guid? _draggedEllipseId;
-    private EllipseHandle _draggedEllipseHandle;
-    private Point _ellipseDragAnchor;
-    private Point _ellipseOriginalCenter;
-    private double _ellipseOriginalAxis1;
-    private double _ellipseOriginalAxis2;
-    private double _ellipseOriginalAngle;
-    private readonly List<Point> _pendingEllipsePoints = [];
-    private string? _ellipseConstructionError;
     private Guid? _draggedCircleId;
-    private CircleHandle _draggedCircleHandle;
-    private Point _circleDragAnchor;
-    private Point _circleOriginalCenter;
-    private double _circleOriginalRadius;
-    private readonly List<Point> _pendingCirclePoints = [];
-    private string? _circleConstructionError;
     private Guid? _draggedLineId;
-    private LineHandle _draggedHandle;
-    private Point _dragAnchorImage;
-    private Point _dragOriginalStartImage;
-    private Point _dragOriginalEndImage;
-    private Point _lineStartImage;
-    private Point _lineEndImage;
     private Point _lastPanPoint;
 
     public ZoomImageView()
@@ -233,16 +152,22 @@ public sealed class ZoomImageView : Border
         set => SetValue(ViewportRectProperty, value);
     }
 
-    public ObservableCollection<LineMeasurement>? LineMeasurements
+    public ObservableCollection<IMeasurementFigure>? Measurements
     {
-        get => (ObservableCollection<LineMeasurement>?)GetValue(LineMeasurementsProperty);
-        set => SetValue(LineMeasurementsProperty, value);
+        get => (ObservableCollection<IMeasurementFigure>?)GetValue(MeasurementsProperty);
+        set => SetValue(MeasurementsProperty, value);
     }
 
-    public bool IsLineMeasurementMode
+    public MeasurementToolKind ActiveMeasurementTool
     {
-        get => (bool)GetValue(IsLineMeasurementModeProperty);
-        set => SetValue(IsLineMeasurementModeProperty, value);
+        get => (MeasurementToolKind)GetValue(ActiveMeasurementToolProperty);
+        set => SetValue(ActiveMeasurementToolProperty, value);
+    }
+
+    public Guid? SelectedMeasurementId
+    {
+        get => (Guid?)GetValue(SelectedMeasurementIdProperty);
+        set => SetValue(SelectedMeasurementIdProperty, value);
     }
 
     public double MicrometersPerPixel
@@ -251,100 +176,36 @@ public sealed class ZoomImageView : Border
         set => SetValue(MicrometersPerPixelProperty, value);
     }
 
-    public Guid? SelectedLineId
-    {
-        get => (Guid?)GetValue(SelectedLineIdProperty);
-        set => SetValue(SelectedLineIdProperty, value);
-    }
+    private IEnumerable<T> OfType<T>() where T : class, IMeasurementFigure =>
+        Measurements?.OfType<T>() ?? Enumerable.Empty<T>();
 
-    public ObservableCollection<CircleMeasurement>? CircleMeasurements
-    {
-        get => (ObservableCollection<CircleMeasurement>?)GetValue(CircleMeasurementsProperty);
-        set => SetValue(CircleMeasurementsProperty, value);
-    }
+    private bool IsLineMeasurementMode => ActiveMeasurementTool == MeasurementToolKind.Line;
+    private bool IsCircleMeasurementMode => ActiveMeasurementTool == MeasurementToolKind.Circle;
+    private bool IsEllipseMeasurementMode => ActiveMeasurementTool == MeasurementToolKind.Ellipse;
+    private bool IsFreeContourMeasurementMode => ActiveMeasurementTool == MeasurementToolKind.FreeContour;
+    private bool IsRectangleMeasurementMode => ActiveMeasurementTool == MeasurementToolKind.Rectangle;
+    private bool IsPolylineMeasurementMode => ActiveMeasurementTool == MeasurementToolKind.Polyline;
 
-    public bool IsCircleMeasurementMode
-    {
-        get => (bool)GetValue(IsCircleMeasurementModeProperty);
-        set => SetValue(IsCircleMeasurementModeProperty, value);
-    }
+    private Guid? SelectedLineId { get => GetSelectedId<DomainLineMeasurement>(); set => SetSelectedId<DomainLineMeasurement>(value); }
+    private Guid? SelectedCircleId { get => GetSelectedId<DomainCircleMeasurement>(); set => SetSelectedId<DomainCircleMeasurement>(value); }
+    private Guid? SelectedEllipseId { get => GetSelectedId<DomainEllipseMeasurement>(); set => SetSelectedId<DomainEllipseMeasurement>(value); }
+    private Guid? SelectedFreeContourId { get => GetSelectedId<DomainFreeContourMeasurement>(); set => SetSelectedId<DomainFreeContourMeasurement>(value); }
+    private Guid? SelectedRectangleId { get => GetSelectedId<DomainRectangleMeasurement>(); set => SetSelectedId<DomainRectangleMeasurement>(value); }
+    private Guid? SelectedPolylineId { get => GetSelectedId<DomainPolylineMeasurement>(); set => SetSelectedId<DomainPolylineMeasurement>(value); }
 
-    public Guid? SelectedCircleId
-    {
-        get => (Guid?)GetValue(SelectedCircleIdProperty);
-        set => SetValue(SelectedCircleIdProperty, value);
-    }
+    private Guid? GetSelectedId<T>() where T : class, IMeasurementFigure =>
+        SelectedMeasurementId is { } id && OfType<T>().Any(item => item.Id == id) ? id : null;
 
-    public ObservableCollection<EllipseMeasurement>? EllipseMeasurements
+    private void SetSelectedId<T>(Guid? id) where T : class, IMeasurementFigure
     {
-        get => (ObservableCollection<EllipseMeasurement>?)GetValue(EllipseMeasurementsProperty);
-        set => SetValue(EllipseMeasurementsProperty, value);
-    }
-
-    public bool IsEllipseMeasurementMode
-    {
-        get => (bool)GetValue(IsEllipseMeasurementModeProperty);
-        set => SetValue(IsEllipseMeasurementModeProperty, value);
-    }
-
-    public Guid? SelectedEllipseId
-    {
-        get => (Guid?)GetValue(SelectedEllipseIdProperty);
-        set => SetValue(SelectedEllipseIdProperty, value);
-    }
-
-    public ObservableCollection<FreeContourMeasurement>? FreeContourMeasurements
-    {
-        get => (ObservableCollection<FreeContourMeasurement>?)GetValue(FreeContourMeasurementsProperty);
-        set => SetValue(FreeContourMeasurementsProperty, value);
-    }
-
-    public bool IsFreeContourMeasurementMode
-    {
-        get => (bool)GetValue(IsFreeContourMeasurementModeProperty);
-        set => SetValue(IsFreeContourMeasurementModeProperty, value);
-    }
-
-    public Guid? SelectedFreeContourId
-    {
-        get => (Guid?)GetValue(SelectedFreeContourIdProperty);
-        set => SetValue(SelectedFreeContourIdProperty, value);
-    }
-
-    public ObservableCollection<RectangleMeasurement>? RectangleMeasurements
-    {
-        get => (ObservableCollection<RectangleMeasurement>?)GetValue(RectangleMeasurementsProperty);
-        set => SetValue(RectangleMeasurementsProperty, value);
-    }
-
-    public bool IsRectangleMeasurementMode
-    {
-        get => (bool)GetValue(IsRectangleMeasurementModeProperty);
-        set => SetValue(IsRectangleMeasurementModeProperty, value);
-    }
-
-    public Guid? SelectedRectangleId
-    {
-        get => (Guid?)GetValue(SelectedRectangleIdProperty);
-        set => SetValue(SelectedRectangleIdProperty, value);
-    }
-
-    public ObservableCollection<PolylineMeasurement>? PolylineMeasurements
-    {
-        get => (ObservableCollection<PolylineMeasurement>?)GetValue(PolylineMeasurementsProperty);
-        set => SetValue(PolylineMeasurementsProperty, value);
-    }
-
-    public bool IsPolylineMeasurementMode
-    {
-        get => (bool)GetValue(IsPolylineMeasurementModeProperty);
-        set => SetValue(IsPolylineMeasurementModeProperty, value);
-    }
-
-    public Guid? SelectedPolylineId
-    {
-        get => (Guid?)GetValue(SelectedPolylineIdProperty);
-        set => SetValue(SelectedPolylineIdProperty, value);
+        if (id is { } selectedId)
+        {
+            if (OfType<T>().Any(item => item.Id == selectedId)) SelectedMeasurementId = selectedId;
+        }
+        else if (GetSelectedId<T>() is not null)
+        {
+            SelectedMeasurementId = null;
+        }
     }
 
     public bool ScaleBarVisible
@@ -383,64 +244,37 @@ public sealed class ZoomImageView : Border
         set => SetValue(ScaleBarLengthMicrometersProperty, value);
     }
 
-    private void SetLineMeasurements(ObservableCollection<LineMeasurement>? oldValue, ObservableCollection<LineMeasurement>? newValue)
+    private MeasurementToolContext CreateMeasurementToolContext() => new(
+        _imageWidth,
+        _imageHeight,
+        _scale,
+        ImageToView,
+        MeasurementLineColor,
+        RenderSize,
+        VisualTreeHelper.GetDpi(this).PixelsPerDip,
+        FormatSignificantDigits,
+        DrawMeasurementLabel);
+
+    private void ReplaceMeasurement(IMeasurementFigure updated)
     {
-        if (oldValue is not null) oldValue.CollectionChanged -= OnLineMeasurementsChanged;
-        if (newValue is not null) newValue.CollectionChanged += OnLineMeasurementsChanged;
+        if (Measurements is null) return;
+        for (int i = 0; i < Measurements.Count; i++)
+        {
+            if (Measurements[i].GetType() != updated.GetType() || Measurements[i].Id != updated.Id) continue;
+            Measurements[i] = updated;
+            return;
+        }
+    }
+
+    private void SetMeasurements(ObservableCollection<IMeasurementFigure>? oldValue,
+        ObservableCollection<IMeasurementFigure>? newValue)
+    {
+        if (oldValue is not null) oldValue.CollectionChanged -= OnMeasurementsChanged;
+        if (newValue is not null) newValue.CollectionChanged += OnMeasurementsChanged;
         InvalidateVisual();
     }
 
-    private void OnLineMeasurementsChanged(object? sender, NotifyCollectionChangedEventArgs e) => InvalidateVisual();
-
-    private void SetCircleMeasurements(ObservableCollection<CircleMeasurement>? oldValue,
-        ObservableCollection<CircleMeasurement>? newValue)
-    {
-        if (oldValue is not null) oldValue.CollectionChanged -= OnCircleMeasurementsChanged;
-        if (newValue is not null) newValue.CollectionChanged += OnCircleMeasurementsChanged;
-        InvalidateVisual();
-    }
-
-    private void OnCircleMeasurementsChanged(object? sender, NotifyCollectionChangedEventArgs e) => InvalidateVisual();
-
-    private void SetEllipseMeasurements(ObservableCollection<EllipseMeasurement>? oldValue,
-        ObservableCollection<EllipseMeasurement>? newValue)
-    {
-        if (oldValue is not null) oldValue.CollectionChanged -= OnEllipseMeasurementsChanged;
-        if (newValue is not null) newValue.CollectionChanged += OnEllipseMeasurementsChanged;
-        InvalidateVisual();
-    }
-
-    private void OnEllipseMeasurementsChanged(object? sender, NotifyCollectionChangedEventArgs e) => InvalidateVisual();
-
-    private void SetFreeContourMeasurements(ObservableCollection<FreeContourMeasurement>? oldValue,
-        ObservableCollection<FreeContourMeasurement>? newValue)
-    {
-        if (oldValue is not null) oldValue.CollectionChanged -= OnFreeContourMeasurementsChanged;
-        if (newValue is not null) newValue.CollectionChanged += OnFreeContourMeasurementsChanged;
-        InvalidateVisual();
-    }
-
-    private void OnFreeContourMeasurementsChanged(object? sender, NotifyCollectionChangedEventArgs e) => InvalidateVisual();
-
-    private void SetRectangleMeasurements(ObservableCollection<RectangleMeasurement>? oldValue,
-        ObservableCollection<RectangleMeasurement>? newValue)
-    {
-        if (oldValue is not null) oldValue.CollectionChanged -= OnRectangleMeasurementsChanged;
-        if (newValue is not null) newValue.CollectionChanged += OnRectangleMeasurementsChanged;
-        InvalidateVisual();
-    }
-
-    private void OnRectangleMeasurementsChanged(object? sender, NotifyCollectionChangedEventArgs e) => InvalidateVisual();
-
-    private void SetPolylineMeasurements(ObservableCollection<PolylineMeasurement>? oldValue,
-        ObservableCollection<PolylineMeasurement>? newValue)
-    {
-        if (oldValue is not null) oldValue.CollectionChanged -= OnPolylineMeasurementsChanged;
-        if (newValue is not null) newValue.CollectionChanged += OnPolylineMeasurementsChanged;
-        InvalidateVisual();
-    }
-
-    private void OnPolylineMeasurementsChanged(object? sender, NotifyCollectionChangedEventArgs e) => InvalidateVisual();
+    private void OnMeasurementsChanged(object? sender, NotifyCollectionChangedEventArgs e) => InvalidateVisual();
 
     private void OnScaleBarVisibilityChanged(bool visible)
     {
@@ -450,38 +284,33 @@ public sealed class ZoomImageView : Border
 
     private void UpdateMeasurementCursor()
     {
-        if (!IsLineMeasurementMode && _isDrawingLine)
+        if (!IsLineMeasurementMode && _lineMeasurementTool.IsConstructing)
         {
-            _isDrawingLine = false;
+            _lineMeasurementTool.ClearConstruction();
             if (IsMouseCaptured) ReleaseMouseCapture();
         }
         if (!IsCircleMeasurementMode)
         {
-            _pendingCirclePoints.Clear();
-            _circleConstructionError = null;
+            _circleMeasurementTool.ClearConstruction();
         }
         if (!IsEllipseMeasurementMode)
         {
-            _pendingEllipsePoints.Clear();
-            _ellipseConstructionError = null;
+            _ellipseMeasurementTool.ClearConstruction();
         }
         if (!IsFreeContourMeasurementMode)
         {
-            _pendingFreeContourPoints.Clear();
-            _freeContourConstructionError = null;
+            _freeContourMeasurementTool.ClearConstruction();
         }
         if (!IsRectangleMeasurementMode)
         {
-            _pendingRectangleFirstPoint = null;
-            _rectangleConstructionError = null;
+            _rectangleMeasurementTool.ClearConstruction();
         }
         if (!IsPolylineMeasurementMode)
         {
-            _pendingPolylinePoints.Clear();
-            _polylineConstructionError = null;
+            _polylineMeasurementTool.ClearConstruction();
         }
-        if (!_isDrawingLine && !_isDraggingLineHandle && !_isDraggingCircleHandle && !_isDraggingEllipseHandle &&
-            !_isDraggingFreeContourNode && !_isDraggingRectangleHandle && !_isDraggingPolylineNode && !_isDraggingScaleBar)
+        if (!_lineMeasurementTool.IsConstructing && !_isDraggingLineHandle && !_isDraggingCircleHandle && !_isDraggingEllipseHandle &&
+            !_freeContourMeasurementTool.IsDraggingNode && !_rectangleMeasurementTool.IsDraggingHandle && !_polylineMeasurementTool.IsDraggingNode && !_isDraggingScaleBar)
             Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode ||
                 IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
         InvalidateVisual();
@@ -543,320 +372,52 @@ public sealed class ZoomImageView : Border
         drawingContext.PushClip(new RectangleGeometry(new Rect(RenderSize)));
         drawingContext.DrawImage(Source,
             new Rect(_offsetX, _offsetY, _imageWidth * _scale, _imageHeight * _scale));
-        if (LineMeasurements is not null)
-        {
-            foreach (var line in LineMeasurements)
-            {
-                Point start = new(line.StartX * _imageWidth, line.StartY * _imageHeight);
-                Point end = new(line.EndX * _imageWidth, line.EndY * _imageHeight);
-                bool selected = line.Id == SelectedLineId;
-                DrawMeasurement(drawingContext, start, end, line.DistanceMicrometers, selected);
-                if (selected) DrawLineHandles(drawingContext, start, end);
-            }
-        }
-        if (CircleMeasurements is not null)
-        {
-            foreach (var circle in CircleMeasurements)
-            {
-                Point center = new(circle.CenterX * _imageWidth, circle.CenterY * _imageHeight);
-                double radius = circle.RadiusFraction * _imageWidth;
-                bool selected = circle.Id == SelectedCircleId;
-                DrawCircleMeasurement(drawingContext, center, radius, circle.RadiusMicrometers, selected);
-                if (selected) DrawCircleHandles(drawingContext, center, radius);
-            }
-        }
-        if (EllipseMeasurements is not null)
-        {
-            foreach (var ellipse in EllipseMeasurements)
-            {
-                Point center = new(ellipse.CenterX * _imageWidth, ellipse.CenterY * _imageHeight);
-                double axis1 = ellipse.SemiAxis1Fraction * _imageWidth;
-                double axis2 = ellipse.SemiAxis2Fraction * _imageWidth;
-                bool selected = ellipse.Id == SelectedEllipseId;
-                DrawEllipseMeasurement(drawingContext, center, axis1, axis2, ellipse.AngleRadians,
-                    ellipse.SemiAxis1Micrometers, ellipse.SemiAxis2Micrometers, selected);
-                if (selected) DrawEllipseHandles(drawingContext, center, axis1, axis2, ellipse.AngleRadians);
-            }
-        }
-        if (FreeContourMeasurements is not null)
-        {
-            foreach (var contour in FreeContourMeasurements)
-            {
-                bool selected = contour.Id == SelectedFreeContourId;
-                DrawFreeContour(drawingContext, contour, selected);
-                if (selected) DrawFreeContourNodes(drawingContext, contour.Vertices);
-            }
-        }
-        DrawPendingFreeContour(drawingContext);
-        if (!string.IsNullOrEmpty(_freeContourConstructionError))
-            DrawMeasurementLabel(drawingContext, _freeContourConstructionError, new Point(10, 50));
-        if (RectangleMeasurements is not null)
-        {
-            foreach (var rectangle in RectangleMeasurements)
-            {
-                bool selected = rectangle.Id == SelectedRectangleId;
-                DrawRectangleMeasurement(drawingContext, rectangle, selected);
-                if (selected) DrawRectangleHandles(drawingContext, rectangle);
-            }
-        }
-        DrawPendingRectangle(drawingContext);
-        if (!string.IsNullOrEmpty(_rectangleConstructionError))
-            DrawMeasurementLabel(drawingContext, _rectangleConstructionError, new Point(10, 90));
-        if (PolylineMeasurements is not null)
-        {
-            foreach (var polyline in PolylineMeasurements)
-            {
-                bool selected = polyline.Id == SelectedPolylineId;
-                DrawPolyline(drawingContext, polyline, selected);
-                if (selected) DrawPolylineNodes(drawingContext, polyline.Vertices);
-            }
-        }
-        DrawPendingPolyline(drawingContext);
-        if (!string.IsNullOrEmpty(_polylineConstructionError))
-            DrawMeasurementLabel(drawingContext, _polylineConstructionError, new Point(10, 110));
-        for (int i = 0; i < _pendingCirclePoints.Count; i++)
-            DrawPendingCirclePoint(drawingContext, _pendingCirclePoints[i], i + 1);
-        for (int i = 0; i < _pendingEllipsePoints.Count; i++)
-            DrawPendingCirclePoint(drawingContext, _pendingEllipsePoints[i], i + 1);
-        if (!string.IsNullOrEmpty(_circleConstructionError))
-            DrawMeasurementLabel(drawingContext, _circleConstructionError, new Point(10, 10));
-        if (!string.IsNullOrEmpty(_ellipseConstructionError))
-            DrawMeasurementLabel(drawingContext, _ellipseConstructionError, new Point(10, 30));
-        if (_isDrawingLine)
-            DrawMeasurement(drawingContext, _lineStartImage, _lineEndImage,
-                (_lineEndImage - _lineStartImage).Length * MicrometersPerPixel, selected: false);
+        MeasurementToolContext toolContext = CreateMeasurementToolContext();
+        foreach (var line in OfType<DomainLineMeasurement>())
+            _lineMeasurementTool.Draw(drawingContext, line, toolContext, line.Id == SelectedMeasurementId);
+        foreach (var circle in OfType<DomainCircleMeasurement>())
+            _circleMeasurementTool.Draw(drawingContext, circle, toolContext, circle.Id == SelectedMeasurementId);
+        foreach (var ellipse in OfType<DomainEllipseMeasurement>())
+            _ellipseMeasurementTool.Draw(drawingContext, ellipse, toolContext, ellipse.Id == SelectedMeasurementId);
+        foreach (var contour in OfType<DomainFreeContourMeasurement>())
+            _freeContourMeasurementTool.Draw(drawingContext, contour, toolContext,
+                contour.Id == SelectedMeasurementId);
+        _freeContourMeasurementTool.DrawPending(drawingContext, toolContext);
+        string? freeContourError = _freeContourMeasurementTool.ConstructionError;
+        if (!string.IsNullOrEmpty(freeContourError))
+            DrawMeasurementLabel(drawingContext, freeContourError, new Point(10, 50));
+        foreach (var rectangle in OfType<DomainRectangleMeasurement>())
+            _rectangleMeasurementTool.Draw(drawingContext, rectangle, toolContext,
+                rectangle.Id == SelectedMeasurementId);
+        _rectangleMeasurementTool.DrawPending(drawingContext, toolContext);
+        string? rectangleError = _rectangleMeasurementTool.ConstructionError;
+        if (!string.IsNullOrEmpty(rectangleError))
+            DrawMeasurementLabel(drawingContext, rectangleError, new Point(10, 90));
+        foreach (var polyline in OfType<DomainPolylineMeasurement>())
+            _polylineMeasurementTool.Draw(drawingContext, polyline, toolContext,
+                polyline.Id == SelectedMeasurementId);
+        _polylineMeasurementTool.DrawPending(drawingContext, toolContext);
+        string? polylineError = _polylineMeasurementTool.ConstructionError;
+        if (!string.IsNullOrEmpty(polylineError))
+            DrawMeasurementLabel(drawingContext, polylineError, new Point(10, 110));
+        _circleMeasurementTool.DrawPending(drawingContext, toolContext);
+        string? circleError = _circleMeasurementTool.ConstructionError;
+        if (!string.IsNullOrEmpty(circleError))
+            DrawMeasurementLabel(drawingContext, circleError, new Point(10, 10));
+        _ellipseMeasurementTool.DrawPending(drawingContext, toolContext);
+        string? ellipseError = _ellipseMeasurementTool.ConstructionError;
+        if (!string.IsNullOrEmpty(ellipseError))
+            DrawMeasurementLabel(drawingContext, ellipseError, new Point(10, 30));
+        _lineMeasurementTool.DrawPending(drawingContext, toolContext, MicrometersPerPixel);
         DrawScaleBar(drawingContext);
         drawingContext.Pop();
     }
 
-    private void DrawMeasurement(DrawingContext context, Point startImage, Point endImage,
-        double distanceMicrometers, bool selected)
-    {
-        Point start = ImageToView(startImage);
-        Point end = ImageToView(endImage);
-        var color = selected ? Color.FromRgb(64, 196, 255) : MeasurementLineColor;
-        var linePen = new Pen(new SolidColorBrush(color), 2.2);
-        context.DrawLine(linePen, start, end);
 
-        string label = $"{FormatSignificantDigits(distanceMicrometers)} мкм";
-        var text = new FormattedText(label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            new Typeface("Segoe UI"), 13, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-        Point middle = new((start.X + end.X) / 2, (start.Y + end.Y) / 2);
-        double x = Math.Clamp(middle.X + 9, 2, Math.Max(2, RenderSize.Width - text.Width - 14));
-        double y = middle.Y - text.Height - 8;
-        if (y < 2) y = Math.Min(RenderSize.Height - text.Height - 8, middle.Y + 10);
-        y = Math.Clamp(y, 2, Math.Max(2, RenderSize.Height - text.Height - 8));
-        var labelRect = new Rect(x, y, text.Width + 12, text.Height + 6);
-        context.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(220, 24, 28, 32)), null,
-            labelRect, 4, 4);
-        context.DrawText(text, new Point(x + 6, y + 3));
-    }
 
-    private void DrawLineHandles(DrawingContext context, Point startImage, Point endImage)
-    {
-        Point start = ImageToView(startImage);
-        Point end = ImageToView(endImage);
-        Point center = new((start.X + end.X) / 2, (start.Y + end.Y) / 2);
-        var outline = new Pen(new SolidColorBrush(Color.FromRgb(25, 30, 35)), 1.5);
-        context.DrawEllipse(Brushes.White, outline, start, 6.5, 6.5);
-        context.DrawEllipse(Brushes.White, outline, end, 6.5, 6.5);
-        context.DrawEllipse(new SolidColorBrush(Color.FromRgb(255, 145, 0)), outline, center, 5.5, 5.5);
-    }
 
-    private void DrawCircleMeasurement(DrawingContext context, Point centerImage, double radiusPixels,
-        double radiusMicrometers, bool selected)
-    {
-        Point center = ImageToView(centerImage);
-        double screenRadius = radiusPixels * _scale;
-        var color = selected ? Color.FromRgb(64, 196, 255) : MeasurementLineColor;
-        context.DrawEllipse(null, new Pen(new SolidColorBrush(color), 2.2), center, screenRadius, screenRadius);
-        string label = $"R = {FormatSignificantDigits(radiusMicrometers)} мкм";
-        DrawMeasurementLabel(context, label, new Point(center.X + screenRadius + 8, center.Y - 10));
-    }
 
-    private void DrawCircleHandles(DrawingContext context, Point centerImage, double radiusPixels)
-    {
-        Point center = ImageToView(centerImage);
-        double radius = radiusPixels * _scale;
-        var outline = new Pen(new SolidColorBrush(Color.FromRgb(25, 30, 35)), 1.5);
-        var fill = Brushes.White;
-        context.DrawEllipse(fill, outline, new Point(center.X, center.Y - radius), 6.5, 6.5);
-        context.DrawEllipse(fill, outline, new Point(center.X + radius, center.Y), 6.5, 6.5);
-        context.DrawEllipse(fill, outline, new Point(center.X, center.Y + radius), 6.5, 6.5);
-        context.DrawEllipse(fill, outline, new Point(center.X - radius, center.Y), 6.5, 6.5);
-        context.DrawEllipse(new SolidColorBrush(Color.FromRgb(255, 145, 0)), outline, center, 5.5, 5.5);
-    }
 
-    private void DrawEllipseMeasurement(DrawingContext context, Point centerImage, double axis1Pixels,
-        double axis2Pixels, double angleRadians, double axis1Micrometers, double axis2Micrometers, bool selected)
-    {
-        Point center = ImageToView(centerImage);
-        double cosine = Math.Cos(angleRadians);
-        double sine = Math.Sin(angleRadians);
-        var transform = new MatrixTransform(new Matrix(
-            cosine * _scale, sine * _scale, -sine * _scale, cosine * _scale, center.X, center.Y));
-        context.PushTransform(transform);
-        var color = selected ? Color.FromRgb(64, 196, 255) : MeasurementLineColor;
-        context.DrawEllipse(null, new Pen(new SolidColorBrush(color), 2.2), new Point(0, 0),
-            axis1Pixels, axis2Pixels);
-        context.Pop();
-
-        string label = $"a = {FormatSignificantDigits(axis1Micrometers)} мкм; b = {FormatSignificantDigits(axis2Micrometers)} мкм";
-        Point labelAnchor = new(center.X + Math.Cos(angleRadians) * axis1Pixels * _scale + 8,
-            center.Y + Math.Sin(angleRadians) * axis1Pixels * _scale - 10);
-        DrawMeasurementLabel(context, label, labelAnchor);
-    }
-
-    private void DrawEllipseHandles(DrawingContext context, Point centerImage, double axis1Pixels,
-        double axis2Pixels, double angleRadians)
-    {
-        Point center = ImageToView(centerImage);
-        double cosine = Math.Cos(angleRadians);
-        double sine = Math.Sin(angleRadians);
-        double a = axis1Pixels * _scale;
-        double b = axis2Pixels * _scale;
-        Point axis1Positive = new(center.X + cosine * a, center.Y + sine * a);
-        Point axis1Negative = new(center.X - cosine * a, center.Y - sine * a);
-        Point axis2Positive = new(center.X - sine * b, center.Y + cosine * b);
-        Point axis2Negative = new(center.X + sine * b, center.Y - cosine * b);
-        var outline = new Pen(new SolidColorBrush(Color.FromRgb(25, 30, 35)), 1.5);
-        foreach (var point in new[] { axis1Positive, axis1Negative, axis2Positive, axis2Negative })
-            context.DrawEllipse(Brushes.White, outline, point, 6.5, 6.5);
-        context.DrawEllipse(new SolidColorBrush(Color.FromRgb(255, 145, 0)), outline, center, 5.5, 5.5);
-    }
-
-    private void DrawFreeContour(DrawingContext context, FreeContourMeasurement contour, bool selected)
-    {
-        if (contour.Vertices.Length < 3) return;
-        Point[] screenPoints = contour.Vertices
-            .Select(point => ImageToView(new Point(point.X * _imageWidth, point.Y * _imageHeight)))
-            .ToArray();
-        var geometry = new StreamGeometry();
-        using (var geometryContext = geometry.Open())
-        {
-            geometryContext.BeginFigure(screenPoints[0], isFilled: true, isClosed: true);
-            geometryContext.PolyLineTo(screenPoints.Skip(1).ToArray(), isStroked: true, isSmoothJoin: false);
-        }
-        geometry.Freeze();
-        Color color = selected ? Color.FromRgb(64, 196, 255) : MeasurementLineColor;
-        var pen = new Pen(new SolidColorBrush(color), 2.2);
-        var fill = new SolidColorBrush(Color.FromArgb(24, color.R, color.G, color.B));
-        context.DrawGeometry(fill, pen, geometry);
-
-        Point labelAnchor = new(screenPoints.Average(point => point.X) + 8,
-            screenPoints.Average(point => point.Y) - 10);
-        DrawMeasurementLabel(context,
-            $"S = {FormatSignificantDigits(contour.AreaMicrometersSquared)} мкм²", labelAnchor);
-    }
-
-    private void DrawFreeContourNodes(DrawingContext context, IReadOnlyList<Point> normalizedVertices)
-    {
-        var outline = new Pen(new SolidColorBrush(Color.FromRgb(25, 30, 35)), 1.5);
-        for (int i = 0; i < normalizedVertices.Count; i++)
-        {
-            Point point = ImageToView(new Point(normalizedVertices[i].X * _imageWidth,
-                normalizedVertices[i].Y * _imageHeight));
-            context.DrawEllipse(Brushes.White, outline, point, 6.5, 6.5);
-            var number = new FormattedText((i + 1).ToString(CultureInfo.CurrentCulture),
-                CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 10,
-                Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-            context.DrawText(number, new Point(point.X + 8, point.Y + 3));
-        }
-    }
-
-    private void DrawPendingFreeContour(DrawingContext context)
-    {
-        if (_pendingFreeContourPoints.Count == 0) return;
-        var pen = new Pen(new SolidColorBrush(Color.FromRgb(64, 196, 255)), 2.2);
-        for (int i = 1; i < _pendingFreeContourPoints.Count; i++)
-            context.DrawLine(pen, ImageToView(_pendingFreeContourPoints[i - 1]),
-                ImageToView(_pendingFreeContourPoints[i]));
-        for (int i = 0; i < _pendingFreeContourPoints.Count; i++)
-            DrawPendingCirclePoint(context, _pendingFreeContourPoints[i], i + 1);
-        DrawMeasurementLabel(context, "ЛКМ — добавить узел; ПКМ — замкнуть контур", new Point(10, 70));
-    }
-
-    private void DrawRectangleMeasurement(DrawingContext context, RectangleMeasurement rectangle, bool selected)
-    {
-        Point center = ImageToView(new Point(rectangle.CenterX * _imageWidth, rectangle.CenterY * _imageHeight));
-        double halfWidth = rectangle.HalfWidthFraction * _imageWidth;
-        double halfHeight = rectangle.HalfHeightFraction * _imageWidth;
-        var transform = new MatrixTransform(new Matrix(
-            Math.Cos(rectangle.AngleRadians) * _scale, Math.Sin(rectangle.AngleRadians) * _scale,
-            -Math.Sin(rectangle.AngleRadians) * _scale, Math.Cos(rectangle.AngleRadians) * _scale,
-            center.X, center.Y));
-        context.PushTransform(transform);
-        Color color = selected ? Color.FromRgb(64, 196, 255) : MeasurementLineColor;
-        context.DrawRectangle(new SolidColorBrush(Color.FromArgb(22, color.R, color.G, color.B)),
-            new Pen(new SolidColorBrush(color), 2.2), new Rect(-halfWidth, -halfHeight, halfWidth * 2, halfHeight * 2));
-        context.Pop();
-        string label = $"{FormatSignificantDigits(rectangle.WidthMicrometers)} × {FormatSignificantDigits(rectangle.HeightMicrometers)} мкм";
-        Point labelAnchor = new(center.X + Math.Cos(rectangle.AngleRadians) * halfWidth * _scale + 8,
-            center.Y + Math.Sin(rectangle.AngleRadians) * halfWidth * _scale - 10);
-        DrawMeasurementLabel(context, label, labelAnchor);
-    }
-
-    private void DrawRectangleHandles(DrawingContext context, RectangleMeasurement rectangle)
-    {
-        Point center = ImageToView(new Point(rectangle.CenterX * _imageWidth, rectangle.CenterY * _imageHeight));
-        double halfWidth = rectangle.HalfWidthFraction * _imageWidth * _scale;
-        double halfHeight = rectangle.HalfHeightFraction * _imageWidth * _scale;
-        double cosine = Math.Cos(rectangle.AngleRadians);
-        double sine = Math.Sin(rectangle.AngleRadians);
-        Point axis1Positive = new(center.X + cosine * halfWidth, center.Y + sine * halfWidth);
-        Point axis1Negative = new(center.X - cosine * halfWidth, center.Y - sine * halfWidth);
-        Point axis2Positive = new(center.X - sine * halfHeight, center.Y + cosine * halfHeight);
-        Point axis2Negative = new(center.X + sine * halfHeight, center.Y - cosine * halfHeight);
-        var outline = new Pen(new SolidColorBrush(Color.FromRgb(25, 30, 35)), 1.5);
-        foreach (var point in new[] { axis1Positive, axis1Negative, axis2Positive, axis2Negative })
-            context.DrawEllipse(Brushes.White, outline, point, 6.5, 6.5);
-        context.DrawEllipse(new SolidColorBrush(Color.FromRgb(255, 145, 0)), outline, center, 5.5, 5.5);
-    }
-
-    private void DrawPendingRectangle(DrawingContext context)
-    {
-        if (_pendingRectangleFirstPoint is not { } point) return;
-        DrawPendingCirclePoint(context, point, 1);
-        DrawMeasurementLabel(context, "ЛКМ — вторая диагональная точка", new Point(10, 90));
-    }
-
-    private void DrawPolyline(DrawingContext context, PolylineMeasurement polyline, bool selected)
-    {
-        if (polyline.Vertices.Length < 2) return;
-        Point[] points = polyline.Vertices.Select(point =>
-            ImageToView(new Point(point.X * _imageWidth, point.Y * _imageHeight))).ToArray();
-        Color color = selected ? Color.FromRgb(64, 196, 255) : MeasurementLineColor;
-        var pen = new Pen(new SolidColorBrush(color), 2.2);
-        for (int i = 1; i < points.Length; i++) context.DrawLine(pen, points[i - 1], points[i]);
-        Point labelAnchor = new(points.Average(point => point.X) + 8, points.Average(point => point.Y) - 10);
-        DrawMeasurementLabel(context, $"L = {FormatSignificantDigits(polyline.LengthMicrometers)} мкм", labelAnchor);
-    }
-
-    private void DrawPolylineNodes(DrawingContext context, IReadOnlyList<Point> normalizedVertices)
-    {
-        var outline = new Pen(new SolidColorBrush(Color.FromRgb(25, 30, 35)), 1.5);
-        for (int i = 0; i < normalizedVertices.Count; i++)
-        {
-            Point point = ImageToView(new Point(normalizedVertices[i].X * _imageWidth,
-                normalizedVertices[i].Y * _imageHeight));
-            context.DrawEllipse(Brushes.White, outline, point, 6.5, 6.5);
-            var number = new FormattedText((i + 1).ToString(CultureInfo.CurrentCulture),
-                CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 10,
-                Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-            context.DrawText(number, new Point(point.X + 8, point.Y + 3));
-        }
-    }
-
-    private void DrawPendingPolyline(DrawingContext context)
-    {
-        if (_pendingPolylinePoints.Count == 0) return;
-        var pen = new Pen(new SolidColorBrush(Color.FromRgb(64, 196, 255)), 2.2);
-        for (int i = 1; i < _pendingPolylinePoints.Count; i++)
-            context.DrawLine(pen, ImageToView(_pendingPolylinePoints[i - 1]), ImageToView(_pendingPolylinePoints[i]));
-        for (int i = 0; i < _pendingPolylinePoints.Count; i++)
-            DrawPendingCirclePoint(context, _pendingPolylinePoints[i], i + 1);
-        DrawMeasurementLabel(context, "ЛКМ — добавить узел; ПКМ — завершить ломаную", new Point(10, 130));
-    }
 
     private void DrawScaleBar(DrawingContext context)
     {
@@ -964,16 +525,7 @@ public sealed class ZoomImageView : Border
             IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
     }
 
-    private void DrawPendingCirclePoint(DrawingContext context, Point imagePoint, int number)
-    {
-        Point point = ImageToView(imagePoint);
-        var outline = new Pen(new SolidColorBrush(Color.FromRgb(25, 30, 35)), 1.5);
-        context.DrawEllipse(new SolidColorBrush(Color.FromRgb(64, 196, 255)), outline, point, 6, 6);
-        var text = new FormattedText(number.ToString(CultureInfo.CurrentCulture), CultureInfo.CurrentCulture,
-            FlowDirection.LeftToRight, new Typeface("Segoe UI"), 10, Brushes.Black,
-            VisualTreeHelper.GetDpi(this).PixelsPerDip);
-        context.DrawText(text, new Point(point.X + 8, point.Y - 8));
-    }
+
 
     private void DrawMeasurementLabel(DrawingContext context, string label, Point location)
     {
@@ -1025,37 +577,30 @@ public sealed class ZoomImageView : Border
     private void SetSource(ImageSource? source)
     {
         if (_isPanning) EndPanning();
-        if (_isDrawingLine || _isDraggingLineHandle || _isDraggingCircleHandle || _isDraggingEllipseHandle ||
-            _isDraggingFreeContourNode || _isDraggingRectangleHandle || _isDraggingPolylineNode || _isDraggingScaleBar)
+        if (_lineMeasurementTool.IsConstructing || _isDraggingLineHandle || _isDraggingCircleHandle || _isDraggingEllipseHandle ||
+            _freeContourMeasurementTool.IsDraggingNode || _rectangleMeasurementTool.IsDraggingHandle || _polylineMeasurementTool.IsDraggingNode || _isDraggingScaleBar)
         {
-            _isDrawingLine = false;
+            _lineMeasurementTool.ClearConstruction();
+            _lineMeasurementTool.CancelHandleDrag();
             _isDraggingLineHandle = false;
+            _circleMeasurementTool.CancelHandleDrag();
             _isDraggingCircleHandle = false;
+            _ellipseMeasurementTool.CancelHandleDrag();
             _isDraggingEllipseHandle = false;
-            _isDraggingFreeContourNode = false;
-            _isDraggingRectangleHandle = false;
-            _isDraggingPolylineNode = false;
+            _freeContourMeasurementTool.CancelNodeDrag();
+            _rectangleMeasurementTool.CancelHandleDrag();
+            _polylineMeasurementTool.CancelNodeDrag();
             _isDraggingScaleBar = false;
             _draggedLineId = null;
             _draggedCircleId = null;
             _draggedEllipseId = null;
-            _draggedFreeContourId = null;
-            _draggedFreeContourNodeIndex = -1;
-            _draggedRectangleId = null;
-            _draggedPolylineId = null;
-            _draggedPolylineNodeIndex = -1;
             if (IsMouseCaptured) ReleaseMouseCapture();
         }
-        _pendingCirclePoints.Clear();
-        _circleConstructionError = null;
-        _pendingEllipsePoints.Clear();
-        _ellipseConstructionError = null;
-        _pendingFreeContourPoints.Clear();
-        _freeContourConstructionError = null;
-        _pendingRectangleFirstPoint = null;
-        _rectangleConstructionError = null;
-        _pendingPolylinePoints.Clear();
-        _polylineConstructionError = null;
+        _circleMeasurementTool.ClearConstruction();
+        _ellipseMeasurementTool.ClearConstruction();
+        _freeContourMeasurementTool.ClearConstruction();
+        _rectangleMeasurementTool.ClearConstruction();
+        _polylineMeasurementTool.ClearConstruction();
         bool preserveZoom = source is BitmapSource bitmapSource
             && bitmapSource.PixelWidth == _imageWidth
             && bitmapSource.PixelHeight == _imageHeight
@@ -1140,13 +685,13 @@ public sealed class ZoomImageView : Border
     {
         if (e.ChangedButton == MouseButton.Right && IsFreeContourMeasurementMode)
         {
-            if (_pendingFreeContourPoints.Count > 0) CompleteFreeContour();
+            if (_freeContourMeasurementTool.PendingPointCount > 0) CompleteFreeContour();
             e.Handled = true;
             return;
         }
         if (e.ChangedButton == MouseButton.Right && IsPolylineMeasurementMode)
         {
-            if (_pendingPolylinePoints.Count > 0) CompletePolyline();
+            if (_polylineMeasurementTool.PendingPointCount > 0) CompletePolyline();
             e.Handled = true;
             return;
         }
@@ -1323,8 +868,7 @@ public sealed class ZoomImageView : Border
         {
             if (!double.IsFinite(MicrometersPerPixel) || MicrometersPerPixel <= 0) return;
             if (!Mouse.Capture(this, CaptureMode.Element)) return;
-            _lineStartImage = _lineEndImage = ViewToImage(viewPoint);
-            _isDrawingLine = true;
+            _lineMeasurementTool.BeginConstruction(ViewToImage(viewPoint));
             Cursor = Cursors.Cross;
             InvalidateVisual();
             e.Handled = true;
@@ -1347,21 +891,21 @@ public sealed class ZoomImageView : Border
             e.Handled = true;
             return;
         }
-        if (_isDraggingRectangleHandle)
+        if (_rectangleMeasurementTool.IsDraggingHandle)
         {
             UpdateRectangleHandle(e.GetPosition(this));
             if (Mouse.LeftButton != MouseButtonState.Pressed) EndRectangleHandleDrag();
             e.Handled = true;
             return;
         }
-        if (_isDraggingPolylineNode)
+        if (_polylineMeasurementTool.IsDraggingNode)
         {
             UpdateDraggedPolylineNode(e.GetPosition(this));
             if (Mouse.LeftButton != MouseButtonState.Pressed) EndPolylineNodeDrag();
             e.Handled = true;
             return;
         }
-        if (_isDraggingFreeContourNode)
+        if (_freeContourMeasurementTool.IsDraggingNode)
         {
             UpdateDraggedFreeContourNode(e.GetPosition(this));
             if (Mouse.LeftButton != MouseButtonState.Pressed)
@@ -1393,14 +937,14 @@ public sealed class ZoomImageView : Border
             e.Handled = true;
             return;
         }
-        if (_isDrawingLine)
+        if (_lineMeasurementTool.IsConstructing)
         {
             if (Mouse.LeftButton != MouseButtonState.Pressed)
             {
                 CompleteLine();
                 return;
             }
-            _lineEndImage = ViewToImage(e.GetPosition(this));
+            _lineMeasurementTool.UpdateConstruction(ViewToImage(e.GetPosition(this)));
             InvalidateVisual();
             e.Handled = true;
             return;
@@ -1448,21 +992,21 @@ public sealed class ZoomImageView : Border
             e.Handled = true;
             return;
         }
-        if (_isDraggingRectangleHandle)
+        if (_rectangleMeasurementTool.IsDraggingHandle)
         {
             UpdateRectangleHandle(e.GetPosition(this));
             EndRectangleHandleDrag();
             e.Handled = true;
             return;
         }
-        if (_isDraggingPolylineNode)
+        if (_polylineMeasurementTool.IsDraggingNode)
         {
             UpdateDraggedPolylineNode(e.GetPosition(this));
             EndPolylineNodeDrag();
             e.Handled = true;
             return;
         }
-        if (_isDraggingFreeContourNode)
+        if (_freeContourMeasurementTool.IsDraggingNode)
         {
             UpdateDraggedFreeContourNode(e.GetPosition(this));
             EndFreeContourNodeDrag();
@@ -1490,9 +1034,9 @@ public sealed class ZoomImageView : Border
             e.Handled = true;
             return;
         }
-        if (_isDrawingLine)
+        if (_lineMeasurementTool.IsConstructing)
         {
-            _lineEndImage = ViewToImage(e.GetPosition(this));
+            _lineMeasurementTool.UpdateConstruction(ViewToImage(e.GetPosition(this)));
             CompleteLine();
             e.Handled = true;
             return;
@@ -1515,987 +1059,362 @@ public sealed class ZoomImageView : Border
 
     private void AddCircleConstructionPoint(Point point)
     {
-        _circleConstructionError = null;
-        _pendingCirclePoints.Add(point);
-        if (_pendingCirclePoints.Count < 3)
-        {
-            InvalidateVisual();
-            return;
-        }
-
-        Point first = _pendingCirclePoints[0];
-        Point second = _pendingCirclePoints[1];
-        Point third = _pendingCirclePoints[2];
-        _pendingCirclePoints.Clear();
-        if (!TryCircumcircle(first, second, third, out Point center, out double radius))
-        {
-            _circleConstructionError = "Три точки окружности не должны лежать на одной прямой.";
-            InvalidateVisual();
-            return;
-        }
-
-        CircleMeasurements?.Add(new CircleMeasurement(
-            Guid.NewGuid(),
-            center.X / _imageWidth,
-            center.Y / _imageHeight,
-            radius / _imageWidth,
-            radius * MicrometersPerPixel));
+        DomainCircleMeasurement? circle = _circleMeasurementTool.AddConstructionPoint(
+            Guid.NewGuid(), point, _imageWidth, _imageHeight, MicrometersPerPixel);
+        if (circle is not null) Measurements?.Add(circle);
         InvalidateVisual();
     }
 
     private void AddEllipseConstructionPoint(Point point)
     {
-        _ellipseConstructionError = null;
-        _pendingEllipsePoints.Add(point);
-        if (_pendingEllipsePoints.Count < 5)
-        {
-            InvalidateVisual();
-            return;
-        }
-
-        var points = _pendingEllipsePoints.ToArray();
-        _pendingEllipsePoints.Clear();
-        if (!TryFitEllipse(points, out Point center, out double axis1, out double axis2, out double angle))
-        {
-            _ellipseConstructionError = "Эти пять точек не задают невырожденный эллипс.";
-            InvalidateVisual();
-            return;
-        }
-
-        EllipseMeasurements?.Add(new EllipseMeasurement(
-            Guid.NewGuid(), center.X / _imageWidth, center.Y / _imageHeight,
-            axis1 / _imageWidth, axis2 / _imageWidth, angle,
-            axis1 * MicrometersPerPixel, axis2 * MicrometersPerPixel));
+        DomainEllipseMeasurement? ellipse = _ellipseMeasurementTool.AddConstructionPoint(
+            Guid.NewGuid(), point, _imageWidth, _imageHeight, MicrometersPerPixel);
+        if (ellipse is not null) Measurements?.Add(ellipse);
         InvalidateVisual();
     }
 
     private void AddRectangleConstructionPoint(Point point)
     {
-        _rectangleConstructionError = null;
-        if (_pendingRectangleFirstPoint is not { } first)
-        {
-            _pendingRectangleFirstPoint = point;
-            InvalidateVisual();
-            return;
-        }
-
-        double width = Math.Abs(point.X - first.X);
-        double height = Math.Abs(point.Y - first.Y);
-        _pendingRectangleFirstPoint = null;
-        if (width < 1 || height < 1)
-        {
-            _rectangleConstructionError = "Диагональные точки должны задавать ненулевую ширину и высоту.";
-            InvalidateVisual();
-            return;
-        }
-
-        double centerX = (first.X + point.X) / 2;
-        double centerY = (first.Y + point.Y) / 2;
-        RectangleMeasurements?.Add(new RectangleMeasurement(Guid.NewGuid(),
-            centerX / _imageWidth, centerY / _imageHeight,
-            width / (2 * _imageWidth), height / (2 * _imageWidth), 0,
-            width * MicrometersPerPixel, height * MicrometersPerPixel));
+        DomainRectangleMeasurement? rectangle = _rectangleMeasurementTool.AddConstructionPoint(
+            Guid.NewGuid(), point, _imageWidth, _imageHeight, MicrometersPerPixel);
+        if (rectangle is not null) Measurements?.Add(rectangle);
         InvalidateVisual();
     }
 
     private void AddPolylinePoint(Point point)
     {
-        _polylineConstructionError = null;
-        if (_pendingPolylinePoints.Count > 0 && (point - _pendingPolylinePoints[^1]).Length < 1) return;
-        _pendingPolylinePoints.Add(point);
-        InvalidateVisual();
+        if (_polylineMeasurementTool.AddConstructionPoint(point)) InvalidateVisual();
     }
 
     private void CompletePolyline()
     {
-        _polylineConstructionError = null;
-        if (_pendingPolylinePoints.Count < 2)
-        {
-            _pendingPolylinePoints.Clear();
-            _polylineConstructionError = "Для ломаной нужно не менее двух узлов.";
-            InvalidateVisual();
-            return;
-        }
-
-        Point[] points = _pendingPolylinePoints.ToArray();
-        _pendingPolylinePoints.Clear();
-        double lengthPixels = CalculatePolylineLength(points);
-        if (!double.IsFinite(lengthPixels) || lengthPixels < 1)
-        {
-            _polylineConstructionError = "Длина ломаной должна быть больше нуля.";
-            InvalidateVisual();
-            return;
-        }
-        Point[] normalized = points.Select(point => new Point(point.X / _imageWidth, point.Y / _imageHeight)).ToArray();
-        PolylineMeasurements?.Add(new PolylineMeasurement(Guid.NewGuid(), normalized,
-            lengthPixels * MicrometersPerPixel));
+        if (_polylineMeasurementTool.TryCompleteConstruction(Guid.NewGuid(), _imageWidth, _imageHeight,
+            MicrometersPerPixel, out DomainPolylineMeasurement? polyline) && polyline is not null)
+            Measurements?.Add(polyline);
         InvalidateVisual();
     }
 
-    private double CalculatePolylineLength(IReadOnlyList<Point> points)
-    {
-        double length = 0;
-        for (int i = 1; i < points.Count; i++) length += (points[i] - points[i - 1]).Length;
-        return length;
-    }
 
     private void AddFreeContourPoint(Point point)
     {
-        _freeContourConstructionError = null;
-        _pendingFreeContourPoints.Add(point);
+        _freeContourMeasurementTool.AddConstructionPoint(point);
         InvalidateVisual();
     }
 
     private void CompleteFreeContour()
     {
-        _freeContourConstructionError = null;
-        if (_pendingFreeContourPoints.Count < 3)
-        {
-            _pendingFreeContourPoints.Clear();
-            _freeContourConstructionError = "Для контура нужно не менее трёх точек.";
-            InvalidateVisual();
-            return;
-        }
-
-        Point[] points = _pendingFreeContourPoints.ToArray();
-        _pendingFreeContourPoints.Clear();
-        if (!TryGetSimplePolygonArea(points, out double areaPixels))
-        {
-            _freeContourConstructionError = "Контур должен быть замкнутым, простым и иметь ненулевую площадь.";
-            InvalidateVisual();
-            return;
-        }
-
-        var normalized = points.Select(point => new Point(point.X / _imageWidth, point.Y / _imageHeight)).ToArray();
-        var contour = new FreeContourMeasurement(Guid.NewGuid(), normalized,
-            areaPixels * MicrometersPerPixel * MicrometersPerPixel);
-        FreeContourMeasurements?.Add(contour);
+        if (_freeContourMeasurementTool.TryCompleteConstruction(Guid.NewGuid(),
+            _imageWidth, _imageHeight, MicrometersPerPixel,
+            out DomainFreeContourMeasurement? contour) && contour is not null)
+            Measurements?.Add(contour);
         InvalidateVisual();
     }
 
-    private static bool TryGetSimplePolygonArea(IReadOnlyList<Point> points, out double area)
+
+
+
+
+
+    private DomainCircleMeasurement? FindCircleAt(Point viewPoint)
     {
-        area = 0;
-        if (points.Count < 3) return false;
-        for (int i = 0; i < points.Count; i++)
-        {
-            Point next = points[(i + 1) % points.Count];
-            if ((next - points[i]).Length < 1) return false;
-        }
-
-        for (int first = 0; first < points.Count; first++)
-        {
-            Point firstEnd = points[(first + 1) % points.Count];
-            for (int second = first + 1; second < points.Count; second++)
-            {
-                if (second == first || second == (first + 1) % points.Count ||
-                    first == (second + 1) % points.Count) continue;
-                Point secondEnd = points[(second + 1) % points.Count];
-                if (SegmentsIntersect(points[first], firstEnd, points[second], secondEnd)) return false;
-            }
-        }
-
-        double twiceArea = 0;
-        for (int i = 0; i < points.Count; i++)
-        {
-            Point current = points[i];
-            Point next = points[(i + 1) % points.Count];
-            twiceArea += current.X * next.Y - next.X * current.Y;
-        }
-        area = Math.Abs(twiceArea) / 2;
-        return double.IsFinite(area) && area >= 0.5;
-    }
-
-    private static bool SegmentsIntersect(Point a, Point b, Point c, Point d)
-    {
-        static double Orientation(Point first, Point second, Point third) =>
-            (second.X - first.X) * (third.Y - first.Y) - (second.Y - first.Y) * (third.X - first.X);
-        static bool OnSegment(Point first, Point second, Point point, double epsilon) =>
-            point.X >= Math.Min(first.X, second.X) - epsilon && point.X <= Math.Max(first.X, second.X) + epsilon &&
-            point.Y >= Math.Min(first.Y, second.Y) - epsilon && point.Y <= Math.Max(first.Y, second.Y) + epsilon;
-
-        double epsilon = 1e-8;
-        double o1 = Orientation(a, b, c);
-        double o2 = Orientation(a, b, d);
-        double o3 = Orientation(c, d, a);
-        double o4 = Orientation(c, d, b);
-        if (((o1 > epsilon && o2 < -epsilon) || (o1 < -epsilon && o2 > epsilon)) &&
-            ((o3 > epsilon && o4 < -epsilon) || (o3 < -epsilon && o4 > epsilon))) return true;
-        return Math.Abs(o1) <= epsilon && OnSegment(a, b, c, epsilon) ||
-               Math.Abs(o2) <= epsilon && OnSegment(a, b, d, epsilon) ||
-               Math.Abs(o3) <= epsilon && OnSegment(c, d, a, epsilon) ||
-               Math.Abs(o4) <= epsilon && OnSegment(c, d, b, epsilon);
-    }
-
-    private static bool TryFitEllipse(IReadOnlyList<Point> points, out Point center,
-        out double axis1, out double axis2, out double angle)
-    {
-        center = default;
-        axis1 = axis2 = angle = 0;
-        if (points.Count != 5 || points.Any(point => !double.IsFinite(point.X) || !double.IsFinite(point.Y)))
-            return false;
-
-        double meanX = points.Average(point => point.X);
-        double meanY = points.Average(point => point.Y);
-        double normalization = points.Max(point => Math.Sqrt(
-            (point.X - meanX) * (point.X - meanX) + (point.Y - meanY) * (point.Y - meanY)));
-        if (!double.IsFinite(normalization) || normalization < 1) return false;
-
-        // Five generic points constrain the five degrees of freedom of a conic (up to scale).
-        // Center and scale the coordinates first to keep the null-space solve numerically stable.
-        var matrix = new double[5, 6];
-        for (int row = 0; row < 5; row++)
-        {
-            double x = (points[row].X - meanX) / normalization;
-            double y = (points[row].Y - meanY) / normalization;
-            matrix[row, 0] = x * x;
-            matrix[row, 1] = x * y;
-            matrix[row, 2] = y * y;
-            matrix[row, 3] = x;
-            matrix[row, 4] = y;
-            matrix[row, 5] = 1;
-        }
-
-        var pivotColumns = new List<int>(5);
-        int pivotRow = 0;
-        for (int column = 0; column < 6 && pivotRow < 5; column++)
-        {
-            int bestRow = pivotRow;
-            for (int row = pivotRow + 1; row < 5; row++)
-                if (Math.Abs(matrix[row, column]) > Math.Abs(matrix[bestRow, column])) bestRow = row;
-            if (Math.Abs(matrix[bestRow, column]) < 1e-10) continue;
-
-            if (bestRow != pivotRow)
-                for (int j = 0; j < 6; j++)
-                    (matrix[pivotRow, j], matrix[bestRow, j]) = (matrix[bestRow, j], matrix[pivotRow, j]);
-
-            double pivot = matrix[pivotRow, column];
-            for (int j = column; j < 6; j++) matrix[pivotRow, j] /= pivot;
-            for (int row = 0; row < 5; row++)
-            {
-                if (row == pivotRow) continue;
-                double factor = matrix[row, column];
-                for (int j = column; j < 6; j++) matrix[row, j] -= factor * matrix[pivotRow, j];
-            }
-            pivotColumns.Add(column);
-            pivotRow++;
-        }
-        if (pivotRow != 5) return false;
-
-        int freeColumn = Enumerable.Range(0, 6).FirstOrDefault(column => !pivotColumns.Contains(column), -1);
-        if (freeColumn < 0) return false;
-        var coefficients = new double[6];
-        coefficients[freeColumn] = 1;
-        for (int row = 0; row < 5; row++)
-            coefficients[pivotColumns[row]] = -matrix[row, freeColumn];
-
-        double a = coefficients[0];
-        double b = coefficients[1];
-        double c = coefficients[2];
-        double d = coefficients[3];
-        double e = coefficients[4];
-        double f = coefficients[5];
-        double qxy = b / 2;
-        double determinant = a * c - qxy * qxy;
-        if (!double.IsFinite(determinant) || Math.Abs(determinant) < 1e-12) return false;
-
-        double rhsX = -d / 2;
-        double rhsY = -e / 2;
-        double centerXNormalized = (rhsX * c - qxy * rhsY) / determinant;
-        double centerYNormalized = (a * rhsY - qxy * rhsX) / determinant;
-        double constantAtCenter = a * centerXNormalized * centerXNormalized
-            + b * centerXNormalized * centerYNormalized + c * centerYNormalized * centerYNormalized
-            + d * centerXNormalized + e * centerYNormalized + f;
-        double k = -constantAtCenter;
-
-        double discriminant = Math.Sqrt(Math.Max(0, (a - c) * (a - c) + b * b));
-        double lambdaSmall = (a + c - discriminant) / 2;
-        double lambdaLarge = (a + c + discriminant) / 2;
-        if (!double.IsFinite(k) || !double.IsFinite(lambdaSmall) || !double.IsFinite(lambdaLarge) ||
-            Math.Abs(lambdaSmall) < 1e-12 || Math.Abs(lambdaLarge) < 1e-12 ||
-            k / lambdaSmall <= 0 || k / lambdaLarge <= 0)
-            return false;
-
-        double radiusForLambdaSmall = normalization * Math.Sqrt(k / lambdaSmall);
-        double radiusForLambdaLarge = normalization * Math.Sqrt(k / lambdaLarge);
-        angle = 0.5 * Math.Atan2(b, a - c) + Math.PI / 2;
-        if (radiusForLambdaSmall >= radiusForLambdaLarge)
-        {
-            axis1 = radiusForLambdaSmall;
-            axis2 = radiusForLambdaLarge;
-        }
-        else
-        {
-            axis1 = radiusForLambdaLarge;
-            axis2 = radiusForLambdaSmall;
-            angle += Math.PI / 2;
-        }
-        center = new Point(meanX + normalization * centerXNormalized,
-            meanY + normalization * centerYNormalized);
-        return double.IsFinite(center.X) && double.IsFinite(center.Y) &&
-            double.IsFinite(axis1) && double.IsFinite(axis2) && axis1 >= 1 && axis2 >= 1;
-    }
-
-    private static bool TryCircumcircle(Point first, Point second, Point third, out Point center, out double radius)
-    {
-        double areaTwice = (second.X - first.X) * (third.Y - first.Y)
-            - (second.Y - first.Y) * (third.X - first.X);
-        double scale = Math.Max((second - first).Length,
-            Math.Max((third - first).Length, (third - second).Length));
-        if (scale < 1 || Math.Abs(areaTwice) < scale * scale * 1e-5)
-        {
-            center = default;
-            radius = 0;
-            return false;
-        }
-
-        double firstNorm = first.X * first.X + first.Y * first.Y;
-        double secondNorm = second.X * second.X + second.Y * second.Y;
-        double thirdNorm = third.X * third.X + third.Y * third.Y;
-        double denominator = 2 * (first.X * (second.Y - third.Y)
-            + second.X * (third.Y - first.Y)
-            + third.X * (first.Y - second.Y));
-        if (Math.Abs(denominator) < 1e-10)
-        {
-            center = default;
-            radius = 0;
-            return false;
-        }
-
-        double centerX = (firstNorm * (second.Y - third.Y)
-            + secondNorm * (third.Y - first.Y)
-            + thirdNorm * (first.Y - second.Y)) / denominator;
-        double centerY = (firstNorm * (third.X - second.X)
-            + secondNorm * (first.X - third.X)
-            + thirdNorm * (second.X - first.X)) / denominator;
-        center = new Point(centerX, centerY);
-        radius = (center - first).Length;
-        return double.IsFinite(centerX) && double.IsFinite(centerY) && double.IsFinite(radius) && radius >= 1;
-    }
-
-    private CircleMeasurement? FindCircleAt(Point viewPoint)
-    {
-        if (CircleMeasurements is null) return null;
-        const double hitTolerance = 9;
-        for (int i = CircleMeasurements.Count - 1; i >= 0; i--)
-        {
-            var circle = CircleMeasurements[i];
-            Point center = ImageToView(new Point(circle.CenterX * _imageWidth, circle.CenterY * _imageHeight));
-            double radius = circle.RadiusFraction * _imageWidth * _scale;
-            if (Math.Abs((viewPoint - center).Length - radius) <= hitTolerance) return circle;
-        }
+        MeasurementToolContext context = CreateMeasurementToolContext();
+        DomainCircleMeasurement[] circles = OfType<DomainCircleMeasurement>().ToArray();
+        for (int i = circles.Length - 1; i >= 0; i--)
+            if (_circleMeasurementTool.HitTest(circles[i], viewPoint, context)) return circles[i];
         return null;
     }
 
-    private CircleHandle? FindSelectedCircleHandleAt(Point viewPoint)
+    private int? FindSelectedCircleHandleAt(Point viewPoint)
     {
-        if (SelectedCircleId is not { } selectedId || CircleMeasurements is null) return null;
-        var circle = CircleMeasurements.FirstOrDefault(item => item.Id == selectedId);
-        if (circle is null) return null;
-        Point center = ImageToView(new Point(circle.CenterX * _imageWidth, circle.CenterY * _imageHeight));
-        double radius = circle.RadiusFraction * _imageWidth * _scale;
-        const double hitRadius = 11;
-        if ((viewPoint - center).Length <= hitRadius) return CircleHandle.Center;
-        if ((viewPoint - new Point(center.X, center.Y - radius)).Length <= hitRadius) return CircleHandle.Top;
-        if ((viewPoint - new Point(center.X + radius, center.Y)).Length <= hitRadius) return CircleHandle.Right;
-        if ((viewPoint - new Point(center.X, center.Y + radius)).Length <= hitRadius) return CircleHandle.Bottom;
-        if ((viewPoint - new Point(center.X - radius, center.Y)).Length <= hitRadius) return CircleHandle.Left;
-        return null;
+        if (SelectedCircleId is not { } selectedId) return null;
+        var circle = OfType<DomainCircleMeasurement>().FirstOrDefault(item => item.Id == selectedId);
+        return circle is null ? null : _circleMeasurementTool.HitTestHandle(
+            circle, viewPoint, CreateMeasurementToolContext());
     }
 
-    private void BeginSelectedCircleHandleDrag(CircleHandle handle, Point viewPoint)
+    private void BeginSelectedCircleHandleDrag(int handleIndex, Point viewPoint)
     {
-        if (SelectedCircleId is not { } selectedId || CircleMeasurements is null ||
+        if (SelectedCircleId is not { } selectedId ||
             !Mouse.Capture(this, CaptureMode.Element)) return;
-        var circle = CircleMeasurements.FirstOrDefault(item => item.Id == selectedId);
+        var circle = OfType<DomainCircleMeasurement>().FirstOrDefault(item => item.Id == selectedId);
         if (circle is null)
         {
             Mouse.Capture(null);
             return;
         }
         _draggedCircleId = selectedId;
-        _draggedCircleHandle = handle;
-        _circleDragAnchor = ViewToImage(viewPoint);
-        _circleOriginalCenter = new Point(circle.CenterX * _imageWidth, circle.CenterY * _imageHeight);
-        _circleOriginalRadius = circle.RadiusFraction * _imageWidth;
+        _circleMeasurementTool.BeginHandleDrag(circle, handleIndex, ViewToImage(viewPoint),
+            _imageWidth, _imageHeight);
         _isDraggingCircleHandle = true;
         Cursor = Cursors.SizeAll;
     }
 
     private void UpdateSelectedCircleHandle(Point viewPoint)
     {
-        if (_draggedCircleId is not { } id || CircleMeasurements is not { } circles) return;
-        int index = -1;
-        for (int i = 0; i < circles.Count; i++)
-            if (circles[i].Id == id) { index = i; break; }
-        if (index < 0) return;
-
-        var circle = circles[index];
-        Point center = _circleOriginalCenter;
-        double radius = _circleOriginalRadius;
-        Point moving = ViewToImage(viewPoint);
-        if (_draggedCircleHandle == CircleHandle.Center)
-        {
-            Vector delta = moving - _circleDragAnchor;
-            center = new Point(
-                Math.Clamp(_circleOriginalCenter.X + delta.X, 0, _imageWidth),
-                Math.Clamp(_circleOriginalCenter.Y + delta.Y, 0, _imageHeight));
-        }
-        else
-        {
-            radius = Math.Max(1, (moving - _circleOriginalCenter).Length);
-        }
-
-        circles[index] = circle with
-        {
-            CenterX = center.X / _imageWidth,
-            CenterY = center.Y / _imageHeight,
-            RadiusFraction = radius / _imageWidth,
-            RadiusMicrometers = radius * MicrometersPerPixel,
-        };
+        if (_draggedCircleId is not { } id) return;
+        var circle = OfType<DomainCircleMeasurement>().FirstOrDefault(item => item.Id == id);
+        if (circle is null) return;
+        DomainCircleMeasurement updated = _circleMeasurementTool.UpdateHandleDrag(circle,
+            ViewToImage(viewPoint), _imageWidth, _imageHeight, MicrometersPerPixel);
+        ReplaceMeasurement(updated);
     }
 
     private void EndSelectedCircleHandleDrag()
     {
+        _circleMeasurementTool.CancelHandleDrag();
         _isDraggingCircleHandle = false;
         _draggedCircleId = null;
         if (IsMouseCaptured) ReleaseMouseCapture();
         Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode || IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
     }
 
-    private RectangleMeasurement? FindRectangleAt(Point viewPoint)
+    private DomainRectangleMeasurement? FindRectangleAt(Point viewPoint)
     {
-        if (RectangleMeasurements is null) return null;
-        const double tolerance = 9;
-        for (int i = RectangleMeasurements.Count - 1; i >= 0; i--)
-        {
-            var rectangle = RectangleMeasurements[i];
-            Point center = ImageToView(new Point(rectangle.CenterX * _imageWidth, rectangle.CenterY * _imageHeight));
-            Vector delta = viewPoint - center;
-            double cosine = Math.Cos(rectangle.AngleRadians);
-            double sine = Math.Sin(rectangle.AngleRadians);
-            double localX = delta.X * cosine + delta.Y * sine;
-            double localY = -delta.X * sine + delta.Y * cosine;
-            double halfWidth = rectangle.HalfWidthFraction * _imageWidth * _scale;
-            double halfHeight = rectangle.HalfHeightFraction * _imageWidth * _scale;
-            if (Math.Abs(localX) <= halfWidth + tolerance && Math.Abs(localY) <= halfHeight + tolerance)
-                return rectangle;
-        }
+        MeasurementToolContext context = CreateMeasurementToolContext();
+        DomainRectangleMeasurement[] rectangles = OfType<DomainRectangleMeasurement>().ToArray();
+        for (int i = rectangles.Length - 1; i >= 0; i--)
+            if (_rectangleMeasurementTool.HitTest(rectangles[i], viewPoint, context)) return rectangles[i];
         return null;
     }
 
-    private RectangleHandle? FindSelectedRectangleHandleAt(Point viewPoint)
+    private int? FindSelectedRectangleHandleAt(Point viewPoint)
     {
-        if (SelectedRectangleId is not { } selectedId || RectangleMeasurements is null) return null;
-        var rectangle = RectangleMeasurements.FirstOrDefault(item => item.Id == selectedId);
-        if (rectangle is null) return null;
-        Point center = ImageToView(new Point(rectangle.CenterX * _imageWidth, rectangle.CenterY * _imageHeight));
-        double halfWidth = rectangle.HalfWidthFraction * _imageWidth * _scale;
-        double halfHeight = rectangle.HalfHeightFraction * _imageWidth * _scale;
-        double cosine = Math.Cos(rectangle.AngleRadians);
-        double sine = Math.Sin(rectangle.AngleRadians);
-        Point axis1Positive = new(center.X + cosine * halfWidth, center.Y + sine * halfWidth);
-        Point axis1Negative = new(center.X - cosine * halfWidth, center.Y - sine * halfWidth);
-        Point axis2Positive = new(center.X - sine * halfHeight, center.Y + cosine * halfHeight);
-        Point axis2Negative = new(center.X + sine * halfHeight, center.Y - cosine * halfHeight);
-        const double hitRadius = 11;
-        if ((viewPoint - axis1Positive).Length <= hitRadius) return RectangleHandle.Axis1Positive;
-        if ((viewPoint - axis1Negative).Length <= hitRadius) return RectangleHandle.Axis1Negative;
-        if ((viewPoint - axis2Positive).Length <= hitRadius) return RectangleHandle.Axis2Positive;
-        if ((viewPoint - axis2Negative).Length <= hitRadius) return RectangleHandle.Axis2Negative;
-        if ((viewPoint - center).Length <= hitRadius) return RectangleHandle.Center;
-        return null;
+        if (SelectedRectangleId is not { } selectedId) return null;
+        var rectangle = OfType<DomainRectangleMeasurement>().FirstOrDefault(item => item.Id == selectedId);
+        return rectangle is null ? null : _rectangleMeasurementTool.HitTestHandle(
+            rectangle, viewPoint, CreateMeasurementToolContext());
     }
 
-    private void BeginRectangleHandleDrag(RectangleHandle handle, Point viewPoint)
+    private void BeginRectangleHandleDrag(int handleIndex, Point viewPoint)
     {
-        if (SelectedRectangleId is not { } selectedId || RectangleMeasurements is null ||
+        if (SelectedRectangleId is not { } selectedId ||
             !Mouse.Capture(this, CaptureMode.Element)) return;
-        var rectangle = RectangleMeasurements.FirstOrDefault(item => item.Id == selectedId);
+        var rectangle = OfType<DomainRectangleMeasurement>().FirstOrDefault(item => item.Id == selectedId);
         if (rectangle is null)
         {
             Mouse.Capture(null);
             return;
         }
-        _draggedRectangleId = selectedId;
-        _draggedRectangleHandle = handle;
-        _rectangleDragAnchor = ViewToImage(viewPoint);
-        _rectangleOriginalCenter = new Point(rectangle.CenterX * _imageWidth, rectangle.CenterY * _imageHeight);
-        _rectangleOriginalHalfWidth = rectangle.HalfWidthFraction * _imageWidth;
-        _rectangleOriginalHalfHeight = rectangle.HalfHeightFraction * _imageWidth;
-        _rectangleOriginalAngle = rectangle.AngleRadians;
-        _isDraggingRectangleHandle = true;
+        _rectangleMeasurementTool.BeginHandleDrag(selectedId, rectangle, handleIndex,
+            ViewToImage(viewPoint), _imageWidth, _imageHeight);
         Cursor = Cursors.SizeAll;
     }
 
     private void UpdateRectangleHandle(Point viewPoint)
     {
-        if (_draggedRectangleId is not { } id || RectangleMeasurements is not { } rectangles) return;
-        int index = -1;
-        for (int i = 0; i < rectangles.Count; i++)
-            if (rectangles[i].Id == id) { index = i; break; }
-        if (index < 0) return;
-        var rectangle = rectangles[index];
-        Point center = _rectangleOriginalCenter;
-        double halfWidth = _rectangleOriginalHalfWidth;
-        double halfHeight = _rectangleOriginalHalfHeight;
-        double angle = _rectangleOriginalAngle;
-        Point moving = ViewToImage(viewPoint);
-        if (_draggedRectangleHandle == RectangleHandle.Center)
-        {
-            Vector delta = moving - _rectangleDragAnchor;
-            center = new Point(Math.Clamp(_rectangleOriginalCenter.X + delta.X, 0, _imageWidth),
-                Math.Clamp(_rectangleOriginalCenter.Y + delta.Y, 0, _imageHeight));
-        }
-        else
-        {
-            bool axis1Handle = _draggedRectangleHandle is RectangleHandle.Axis1Positive or RectangleHandle.Axis1Negative;
-            bool negativeEnd = _draggedRectangleHandle is RectangleHandle.Axis1Negative or RectangleHandle.Axis2Negative;
-            double baseAngle = _rectangleOriginalAngle + (axis1Handle ? 0 : Math.PI / 2);
-            Vector along = new(Math.Cos(baseAngle), Math.Sin(baseAngle));
-            Vector perpendicular = new(-along.Y, along.X);
-            Vector pointerDelta = moving - _rectangleDragAnchor;
-            double sign = negativeEnd ? -1 : 1;
-            double parallelMotion = sign * Vector.Multiply(pointerDelta, along);
-            double perpendicularMotion = sign * Vector.Multiply(pointerDelta, perpendicular);
-            double oldHalfSize = axis1Handle ? _rectangleOriginalHalfWidth : _rectangleOriginalHalfHeight;
-            double newHalfSize = Math.Max(0.5, oldHalfSize + parallelMotion);
-            angle = _rectangleOriginalAngle + Math.Atan2(perpendicularMotion, newHalfSize);
-            if (axis1Handle) halfWidth = newHalfSize;
-            else halfHeight = newHalfSize;
-        }
-        rectangles[index] = rectangle with
-        {
-            CenterX = center.X / _imageWidth,
-            CenterY = center.Y / _imageHeight,
-            HalfWidthFraction = halfWidth / _imageWidth,
-            HalfHeightFraction = halfHeight / _imageWidth,
-            AngleRadians = angle,
-            WidthMicrometers = 2 * halfWidth * MicrometersPerPixel,
-            HeightMicrometers = 2 * halfHeight * MicrometersPerPixel,
-        };
+        if (_rectangleMeasurementTool.DraggedMeasurementId is not { } id) return;
+        var rectangle = OfType<DomainRectangleMeasurement>().FirstOrDefault(item => item.Id == id);
+        if (rectangle is null) return;
+        DomainRectangleMeasurement updated = _rectangleMeasurementTool.UpdateHandleDrag(rectangle,
+            ViewToImage(viewPoint), _imageWidth, _imageHeight, MicrometersPerPixel);
+        ReplaceMeasurement(updated);
     }
 
     private void EndRectangleHandleDrag()
     {
-        _isDraggingRectangleHandle = false;
-        _draggedRectangleId = null;
+        _rectangleMeasurementTool.CancelHandleDrag();
         if (IsMouseCaptured) ReleaseMouseCapture();
         Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode ||
             IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
     }
 
-    private PolylineMeasurement? FindPolylineAt(Point viewPoint)
+    private DomainPolylineMeasurement? FindPolylineAt(Point viewPoint)
     {
-        if (PolylineMeasurements is null) return null;
-        const double tolerance = 9;
-        for (int i = PolylineMeasurements.Count - 1; i >= 0; i--)
-        {
-            var polyline = PolylineMeasurements[i];
-            for (int j = 1; j < polyline.Vertices.Length; j++)
-            {
-                Point start = ImageToView(new Point(polyline.Vertices[j - 1].X * _imageWidth,
-                    polyline.Vertices[j - 1].Y * _imageHeight));
-                Point end = ImageToView(new Point(polyline.Vertices[j].X * _imageWidth,
-                    polyline.Vertices[j].Y * _imageHeight));
-                Vector segment = end - start;
-                double lengthSquared = segment.LengthSquared;
-                double t = lengthSquared <= 0 ? 0 : Math.Clamp(Vector.Multiply(viewPoint - start, segment) / lengthSquared, 0, 1);
-                if ((viewPoint - (start + t * segment)).Length <= tolerance) return polyline;
-            }
-        }
+        MeasurementToolContext context = CreateMeasurementToolContext();
+        DomainPolylineMeasurement[] polylines = OfType<DomainPolylineMeasurement>().ToArray();
+        for (int i = polylines.Length - 1; i >= 0; i--)
+            if (_polylineMeasurementTool.HitTest(polylines[i], viewPoint, context)) return polylines[i];
         return null;
     }
 
     private int? FindSelectedPolylineNodeAt(Point viewPoint)
     {
-        if (SelectedPolylineId is not { } selectedId || PolylineMeasurements is null) return null;
-        var polyline = PolylineMeasurements.FirstOrDefault(item => item.Id == selectedId);
-        if (polyline is null) return null;
-        const double hitRadius = 11;
-        for (int i = 0; i < polyline.Vertices.Length; i++)
-        {
-            Point node = ImageToView(new Point(polyline.Vertices[i].X * _imageWidth,
-                polyline.Vertices[i].Y * _imageHeight));
-            if ((viewPoint - node).Length <= hitRadius) return i;
-        }
-        return null;
+        if (SelectedPolylineId is not { } selectedId) return null;
+        var polyline = OfType<DomainPolylineMeasurement>().FirstOrDefault(item => item.Id == selectedId);
+        return polyline is null ? null : _polylineMeasurementTool.HitTestHandle(
+            polyline, viewPoint, CreateMeasurementToolContext());
     }
 
     private void BeginPolylineNodeDrag(int nodeIndex)
     {
-        if (SelectedPolylineId is not { } selectedId || PolylineMeasurements is null ||
+        if (SelectedPolylineId is not { } selectedId ||
             !Mouse.Capture(this, CaptureMode.Element)) return;
-        var polyline = PolylineMeasurements.FirstOrDefault(item => item.Id == selectedId);
+        var polyline = OfType<DomainPolylineMeasurement>().FirstOrDefault(item => item.Id == selectedId);
         if (polyline is null || nodeIndex < 0 || nodeIndex >= polyline.Vertices.Length)
         {
             Mouse.Capture(null);
             return;
         }
-        _draggedPolylineId = selectedId;
-        _draggedPolylineNodeIndex = nodeIndex;
-        _isDraggingPolylineNode = true;
+        _polylineMeasurementTool.BeginNodeDrag(selectedId, polyline, nodeIndex);
         Cursor = Cursors.SizeAll;
     }
 
     private void UpdateDraggedPolylineNode(Point viewPoint)
     {
-        if (_draggedPolylineId is not { } id || PolylineMeasurements is not { } polylines) return;
-        int index = -1;
-        for (int i = 0; i < polylines.Count; i++)
-            if (polylines[i].Id == id) { index = i; break; }
-        if (index < 0) return;
-        var polyline = polylines[index];
-        if (_draggedPolylineNodeIndex < 0 || _draggedPolylineNodeIndex >= polyline.Vertices.Length) return;
-        Point[] points = polyline.Vertices.Select(point => new Point(point.X * _imageWidth,
-            point.Y * _imageHeight)).ToArray();
-        points[_draggedPolylineNodeIndex] = ViewToImage(viewPoint);
-        double lengthPixels = CalculatePolylineLength(points);
-        if (!double.IsFinite(lengthPixels) || lengthPixels <= 0) return;
-        Point[] normalized = points.Select(point => new Point(point.X / _imageWidth,
-            point.Y / _imageHeight)).ToArray();
-        polylines[index] = polyline with
-        {
-            Vertices = normalized,
-            LengthMicrometers = lengthPixels * MicrometersPerPixel,
-        };
+        if (_polylineMeasurementTool.DraggedMeasurementId is not { } id) return;
+        var polyline = OfType<DomainPolylineMeasurement>().FirstOrDefault(item => item.Id == id);
+        if (polyline is null) return;
+        DomainPolylineMeasurement? updated = _polylineMeasurementTool.UpdateNodeDrag(polyline,
+            ViewToImage(viewPoint), _imageWidth, _imageHeight, MicrometersPerPixel);
+        if (updated is not null) ReplaceMeasurement(updated);
     }
 
     private void EndPolylineNodeDrag()
     {
-        _isDraggingPolylineNode = false;
-        _draggedPolylineId = null;
-        _draggedPolylineNodeIndex = -1;
+        _polylineMeasurementTool.CancelNodeDrag();
         if (IsMouseCaptured) ReleaseMouseCapture();
         Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode ||
             IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
     }
 
-    private FreeContourMeasurement? FindFreeContourAt(Point viewPoint)
+    private DomainFreeContourMeasurement? FindFreeContourAt(Point viewPoint)
     {
-        if (FreeContourMeasurements is null) return null;
-        const double hitTolerance = 9;
-        for (int index = FreeContourMeasurements.Count - 1; index >= 0; index--)
-        {
-            var contour = FreeContourMeasurements[index];
-            if (contour.Vertices.Length < 3) continue;
-            Point[] points = contour.Vertices.Select(point =>
-                ImageToView(new Point(point.X * _imageWidth, point.Y * _imageHeight))).ToArray();
-            bool hitEdge = false;
-            for (int i = 0; i < points.Length; i++)
-            {
-                Point start = points[i];
-                Point end = points[(i + 1) % points.Length];
-                Vector segment = end - start;
-                double lengthSquared = segment.LengthSquared;
-                double t = lengthSquared <= 0 ? 0 : Math.Clamp(Vector.Multiply(viewPoint - start, segment) / lengthSquared, 0, 1);
-                if ((viewPoint - (start + t * segment)).Length <= hitTolerance)
-                {
-                    hitEdge = true;
-                    break;
-                }
-            }
-            if (hitEdge || IsPointInsidePolygon(viewPoint, points)) return contour;
-        }
+        MeasurementToolContext context = CreateMeasurementToolContext();
+        DomainFreeContourMeasurement[] contours = OfType<DomainFreeContourMeasurement>().ToArray();
+        for (int i = contours.Length - 1; i >= 0; i--)
+            if (_freeContourMeasurementTool.HitTest(contours[i], viewPoint, context)) return contours[i];
         return null;
-    }
-
-    private static bool IsPointInsidePolygon(Point point, IReadOnlyList<Point> vertices)
-    {
-        bool inside = false;
-        for (int i = 0, j = vertices.Count - 1; i < vertices.Count; j = i++)
-        {
-            Point a = vertices[i];
-            Point b = vertices[j];
-            bool crosses = (a.Y > point.Y) != (b.Y > point.Y) &&
-                point.X < (b.X - a.X) * (point.Y - a.Y) / (b.Y - a.Y) + a.X;
-            if (crosses) inside = !inside;
-        }
-        return inside;
     }
 
     private int? FindSelectedFreeContourNodeAt(Point viewPoint)
     {
-        if (SelectedFreeContourId is not { } selectedId || FreeContourMeasurements is null) return null;
-        var contour = FreeContourMeasurements.FirstOrDefault(item => item.Id == selectedId);
-        if (contour is null) return null;
-        const double hitRadius = 11;
-        for (int i = 0; i < contour.Vertices.Length; i++)
-        {
-            Point node = ImageToView(new Point(contour.Vertices[i].X * _imageWidth,
-                contour.Vertices[i].Y * _imageHeight));
-            if ((viewPoint - node).Length <= hitRadius) return i;
-        }
-        return null;
+        if (SelectedFreeContourId is not { } selectedId) return null;
+        var contour = OfType<DomainFreeContourMeasurement>().FirstOrDefault(item => item.Id == selectedId);
+        return contour is null ? null : _freeContourMeasurementTool.HitTestHandle(
+            contour, viewPoint, CreateMeasurementToolContext());
     }
 
     private void BeginFreeContourNodeDrag(int nodeIndex)
     {
-        if (SelectedFreeContourId is not { } selectedId || FreeContourMeasurements is null ||
+        if (SelectedFreeContourId is not { } selectedId ||
             !Mouse.Capture(this, CaptureMode.Element)) return;
-        var contour = FreeContourMeasurements.FirstOrDefault(item => item.Id == selectedId);
+        var contour = OfType<DomainFreeContourMeasurement>().FirstOrDefault(item => item.Id == selectedId);
         if (contour is null || nodeIndex < 0 || nodeIndex >= contour.Vertices.Length)
         {
             Mouse.Capture(null);
             return;
         }
-        _draggedFreeContourId = selectedId;
-        _draggedFreeContourNodeIndex = nodeIndex;
-        _isDraggingFreeContourNode = true;
+        _freeContourMeasurementTool.BeginNodeDrag(selectedId, contour, nodeIndex);
         Cursor = Cursors.SizeAll;
     }
 
     private void UpdateDraggedFreeContourNode(Point viewPoint)
     {
-        if (_draggedFreeContourId is not { } id || FreeContourMeasurements is not { } contours) return;
-        int contourIndex = -1;
-        for (int i = 0; i < contours.Count; i++)
-            if (contours[i].Id == id) { contourIndex = i; break; }
-        if (contourIndex < 0) return;
-        var contour = contours[contourIndex];
-        if (_draggedFreeContourNodeIndex < 0 || _draggedFreeContourNodeIndex >= contour.Vertices.Length) return;
-
-        Point[] imagePoints = contour.Vertices.Select(point =>
-            new Point(point.X * _imageWidth, point.Y * _imageHeight)).ToArray();
-        imagePoints[_draggedFreeContourNodeIndex] = ViewToImage(viewPoint);
-        if (!TryGetSimplePolygonArea(imagePoints, out double areaPixels)) return;
-        Point[] normalizedPoints = imagePoints.Select(point =>
-            new Point(point.X / _imageWidth, point.Y / _imageHeight)).ToArray();
-        contours[contourIndex] = contour with
-        {
-            Vertices = normalizedPoints,
-            AreaMicrometersSquared = areaPixels * MicrometersPerPixel * MicrometersPerPixel,
-        };
+        if (_freeContourMeasurementTool.DraggedMeasurementId is not { } id) return;
+        var contour = OfType<DomainFreeContourMeasurement>().FirstOrDefault(item => item.Id == id);
+        if (contour is null) return;
+        DomainFreeContourMeasurement? updated = _freeContourMeasurementTool.UpdateNodeDrag(contour,
+            ViewToImage(viewPoint), _imageWidth, _imageHeight, MicrometersPerPixel);
+        if (updated is not null) ReplaceMeasurement(updated);
     }
 
     private void EndFreeContourNodeDrag()
     {
-        _isDraggingFreeContourNode = false;
-        _draggedFreeContourId = null;
-        _draggedFreeContourNodeIndex = -1;
+        _freeContourMeasurementTool.CancelNodeDrag();
         if (IsMouseCaptured) ReleaseMouseCapture();
         Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode || IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
     }
 
-    private EllipseMeasurement? FindEllipseAt(Point viewPoint)
+    private DomainEllipseMeasurement? FindEllipseAt(Point viewPoint)
     {
-        if (EllipseMeasurements is null) return null;
-        const double hitTolerance = 9;
-        for (int i = EllipseMeasurements.Count - 1; i >= 0; i--)
-        {
-            var ellipse = EllipseMeasurements[i];
-            Point center = ImageToView(new Point(ellipse.CenterX * _imageWidth, ellipse.CenterY * _imageHeight));
-            double axis1 = ellipse.SemiAxis1Fraction * _imageWidth * _scale;
-            double axis2 = ellipse.SemiAxis2Fraction * _imageWidth * _scale;
-            double cosine = Math.Cos(ellipse.AngleRadians);
-            double sine = Math.Sin(ellipse.AngleRadians);
-            Vector delta = viewPoint - center;
-            double localX = delta.X * cosine + delta.Y * sine;
-            double localY = -delta.X * sine + delta.Y * cosine;
-            double normalized = Math.Sqrt(localX * localX / (axis1 * axis1) + localY * localY / (axis2 * axis2));
-            double tolerance = hitTolerance / Math.Max(1, Math.Min(axis1, axis2));
-            if (Math.Abs(normalized - 1) <= tolerance) return ellipse;
-        }
+        MeasurementToolContext context = CreateMeasurementToolContext();
+        DomainEllipseMeasurement[] ellipses = OfType<DomainEllipseMeasurement>().ToArray();
+        for (int i = ellipses.Length - 1; i >= 0; i--)
+            if (_ellipseMeasurementTool.HitTest(ellipses[i], viewPoint, context)) return ellipses[i];
         return null;
     }
 
-    private EllipseHandle? FindSelectedEllipseHandleAt(Point viewPoint)
+    private int? FindSelectedEllipseHandleAt(Point viewPoint)
     {
-        if (SelectedEllipseId is not { } selectedId || EllipseMeasurements is null) return null;
-        var ellipse = EllipseMeasurements.FirstOrDefault(item => item.Id == selectedId);
-        if (ellipse is null) return null;
-        Point center = ImageToView(new Point(ellipse.CenterX * _imageWidth, ellipse.CenterY * _imageHeight));
-        double axis1 = ellipse.SemiAxis1Fraction * _imageWidth * _scale;
-        double axis2 = ellipse.SemiAxis2Fraction * _imageWidth * _scale;
-        double cosine = Math.Cos(ellipse.AngleRadians);
-        double sine = Math.Sin(ellipse.AngleRadians);
-        Point axis1Positive = new(center.X + cosine * axis1, center.Y + sine * axis1);
-        Point axis1Negative = new(center.X - cosine * axis1, center.Y - sine * axis1);
-        Point axis2Positive = new(center.X - sine * axis2, center.Y + cosine * axis2);
-        Point axis2Negative = new(center.X + sine * axis2, center.Y - cosine * axis2);
-        const double hitRadius = 11;
-        if ((viewPoint - axis1Positive).Length <= hitRadius) return EllipseHandle.Axis1Positive;
-        if ((viewPoint - axis1Negative).Length <= hitRadius) return EllipseHandle.Axis1Negative;
-        if ((viewPoint - axis2Positive).Length <= hitRadius) return EllipseHandle.Axis2Positive;
-        if ((viewPoint - axis2Negative).Length <= hitRadius) return EllipseHandle.Axis2Negative;
-        if ((viewPoint - center).Length <= hitRadius) return EllipseHandle.Center;
-        return null;
+        if (SelectedEllipseId is not { } selectedId) return null;
+        var ellipse = OfType<DomainEllipseMeasurement>().FirstOrDefault(item => item.Id == selectedId);
+        return ellipse is null ? null : _ellipseMeasurementTool.HitTestHandle(
+            ellipse, viewPoint, CreateMeasurementToolContext());
     }
 
-    private void BeginSelectedEllipseHandleDrag(EllipseHandle handle, Point viewPoint)
+    private void BeginSelectedEllipseHandleDrag(int handleIndex, Point viewPoint)
     {
-        if (SelectedEllipseId is not { } selectedId || EllipseMeasurements is null ||
+        if (SelectedEllipseId is not { } selectedId ||
             !Mouse.Capture(this, CaptureMode.Element)) return;
-        var ellipse = EllipseMeasurements.FirstOrDefault(item => item.Id == selectedId);
+        var ellipse = OfType<DomainEllipseMeasurement>().FirstOrDefault(item => item.Id == selectedId);
         if (ellipse is null)
         {
             Mouse.Capture(null);
             return;
         }
         _draggedEllipseId = selectedId;
-        _draggedEllipseHandle = handle;
-        _ellipseDragAnchor = ViewToImage(viewPoint);
-        _ellipseOriginalCenter = new Point(ellipse.CenterX * _imageWidth, ellipse.CenterY * _imageHeight);
-        _ellipseOriginalAxis1 = ellipse.SemiAxis1Fraction * _imageWidth;
-        _ellipseOriginalAxis2 = ellipse.SemiAxis2Fraction * _imageWidth;
-        _ellipseOriginalAngle = ellipse.AngleRadians;
+        _ellipseMeasurementTool.BeginHandleDrag(ellipse, handleIndex, ViewToImage(viewPoint),
+            _imageWidth, _imageHeight);
         _isDraggingEllipseHandle = true;
         Cursor = Cursors.SizeAll;
     }
 
     private void UpdateSelectedEllipseHandle(Point viewPoint)
     {
-        if (_draggedEllipseId is not { } id || EllipseMeasurements is not { } ellipses) return;
-        int index = -1;
-        for (int i = 0; i < ellipses.Count; i++)
-            if (ellipses[i].Id == id) { index = i; break; }
-        if (index < 0) return;
-
-        var ellipse = ellipses[index];
-        Point center = _ellipseOriginalCenter;
-        double axis1 = _ellipseOriginalAxis1;
-        double axis2 = _ellipseOriginalAxis2;
-        double angle = _ellipseOriginalAngle;
-        Point moving = ViewToImage(viewPoint);
-        if (_draggedEllipseHandle == EllipseHandle.Center)
-        {
-            Vector delta = moving - _ellipseDragAnchor;
-            center = new Point(
-                Math.Clamp(_ellipseOriginalCenter.X + delta.X, 0, _imageWidth),
-                Math.Clamp(_ellipseOriginalCenter.Y + delta.Y, 0, _imageHeight));
-        }
-        else
-        {
-            bool axis1Handle = _draggedEllipseHandle is EllipseHandle.Axis1Positive or EllipseHandle.Axis1Negative;
-            bool negativeEnd = _draggedEllipseHandle is EllipseHandle.Axis1Negative or EllipseHandle.Axis2Negative;
-            double baseAngle = _ellipseOriginalAngle + (axis1Handle ? 0 : Math.PI / 2);
-            Vector along = new(Math.Cos(baseAngle), Math.Sin(baseAngle));
-            Vector perpendicular = new(-along.Y, along.X);
-            Vector pointerDelta = moving - _ellipseDragAnchor;
-            double directionSign = negativeEnd ? -1 : 1;
-            double parallelMotion = directionSign * Vector.Multiply(pointerDelta, along);
-            double perpendicularMotion = directionSign * Vector.Multiply(pointerDelta, perpendicular);
-            double oldLength = axis1Handle ? _ellipseOriginalAxis1 : _ellipseOriginalAxis2;
-            double newLength = Math.Max(1, oldLength + parallelMotion);
-            double rotation = Math.Atan2(perpendicularMotion, newLength);
-            angle = _ellipseOriginalAngle + rotation;
-            if (axis1Handle) axis1 = newLength;
-            else axis2 = newLength;
-        }
-
-        ellipses[index] = ellipse with
-        {
-            CenterX = center.X / _imageWidth,
-            CenterY = center.Y / _imageHeight,
-            SemiAxis1Fraction = axis1 / _imageWidth,
-            SemiAxis2Fraction = axis2 / _imageWidth,
-            AngleRadians = angle,
-            SemiAxis1Micrometers = axis1 * MicrometersPerPixel,
-            SemiAxis2Micrometers = axis2 * MicrometersPerPixel,
-        };
+        if (_draggedEllipseId is not { } id) return;
+        var ellipse = OfType<DomainEllipseMeasurement>().FirstOrDefault(item => item.Id == id);
+        if (ellipse is null) return;
+        DomainEllipseMeasurement updated = _ellipseMeasurementTool.UpdateHandleDrag(ellipse,
+            ViewToImage(viewPoint), _imageWidth, _imageHeight, MicrometersPerPixel);
+        ReplaceMeasurement(updated);
     }
 
     private void EndSelectedEllipseHandleDrag()
     {
+        _ellipseMeasurementTool.CancelHandleDrag();
         _isDraggingEllipseHandle = false;
         _draggedEllipseId = null;
         if (IsMouseCaptured) ReleaseMouseCapture();
         Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode || IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
     }
 
-    private LineMeasurement? FindLineAt(Point viewPoint)
+    private DomainLineMeasurement? FindLineAt(Point viewPoint)
     {
-        if (LineMeasurements is null) return null;
-        const double hitTolerance = 8;
-        for (int i = LineMeasurements.Count - 1; i >= 0; i--)
-        {
-            var line = LineMeasurements[i];
-            Point start = ImageToView(new Point(line.StartX * _imageWidth, line.StartY * _imageHeight));
-            Point end = ImageToView(new Point(line.EndX * _imageWidth, line.EndY * _imageHeight));
-            Vector segment = end - start;
-            double lengthSquared = segment.LengthSquared;
-            double t = lengthSquared <= 0 ? 0 : Math.Clamp(Vector.Multiply(viewPoint - start, segment) / lengthSquared, 0, 1);
-            Point closest = start + t * segment;
-            if ((viewPoint - closest).Length <= hitTolerance) return line;
-        }
+        MeasurementToolContext context = CreateMeasurementToolContext();
+        DomainLineMeasurement[] lines = OfType<DomainLineMeasurement>().ToArray();
+        for (int i = lines.Length - 1; i >= 0; i--)
+            if (_lineMeasurementTool.HitTest(lines[i], viewPoint, context)) return lines[i];
         return null;
     }
 
-    private LineHandle? FindSelectedHandleAt(Point viewPoint)
+    private int? FindSelectedHandleAt(Point viewPoint)
     {
-        if (SelectedLineId is not { } selectedId || LineMeasurements is null) return null;
-        var line = LineMeasurements.FirstOrDefault(item => item.Id == selectedId);
-        if (line is null) return null;
-        Point start = ImageToView(new Point(line.StartX * _imageWidth, line.StartY * _imageHeight));
-        Point end = ImageToView(new Point(line.EndX * _imageWidth, line.EndY * _imageHeight));
-        Point center = new((start.X + end.X) / 2, (start.Y + end.Y) / 2);
-        const double hitRadius = 11;
-        if ((viewPoint - center).Length <= hitRadius) return LineHandle.Center;
-        if ((viewPoint - start).Length <= hitRadius) return LineHandle.Start;
-        if ((viewPoint - end).Length <= hitRadius) return LineHandle.End;
-        return null;
+        if (SelectedLineId is not { } selectedId) return null;
+        var line = OfType<DomainLineMeasurement>().FirstOrDefault(item => item.Id == selectedId);
+        return line is null ? null : _lineMeasurementTool.HitTestHandle(
+            line, viewPoint, CreateMeasurementToolContext());
     }
 
-    private void BeginSelectedHandleDrag(LineHandle handle, Point viewPoint)
+    private void BeginSelectedHandleDrag(int handleIndex, Point viewPoint)
     {
-        if (SelectedLineId is not { } selectedId || LineMeasurements is null ||
+        if (SelectedLineId is not { } selectedId ||
             !Mouse.Capture(this, CaptureMode.Element)) return;
-        var line = LineMeasurements.FirstOrDefault(item => item.Id == selectedId);
+        var line = OfType<DomainLineMeasurement>().FirstOrDefault(item => item.Id == selectedId);
         if (line is null)
         {
             Mouse.Capture(null);
             return;
         }
         _draggedLineId = selectedId;
-        _draggedHandle = handle;
-        _dragAnchorImage = ViewToImage(viewPoint);
-        _dragOriginalStartImage = new Point(line.StartX * _imageWidth, line.StartY * _imageHeight);
-        _dragOriginalEndImage = new Point(line.EndX * _imageWidth, line.EndY * _imageHeight);
+        _lineMeasurementTool.BeginHandleDrag(line, handleIndex, ViewToImage(viewPoint),
+            _imageWidth, _imageHeight);
         _isDraggingLineHandle = true;
         Cursor = Cursors.SizeAll;
     }
 
     private void UpdateSelectedLineHandle(Point viewPoint)
     {
-        if (_draggedLineId is not { } id || LineMeasurements is not { } measurements) return;
-        int index = -1;
-        for (int i = 0; i < measurements.Count; i++)
-            if (measurements[i].Id == id) { index = i; break; }
-        if (index < 0) return;
-
-        var line = measurements[index];
-        Point moving = ViewToImage(viewPoint);
-        Point start = _dragOriginalStartImage;
-        Point end = _dragOriginalEndImage;
-        if (_draggedHandle == LineHandle.Start)
-            start = moving;
-        else if (_draggedHandle == LineHandle.End)
-            end = moving;
-        else
-        {
-            Vector delta = moving - _dragAnchorImage;
-            double minDx = -Math.Min(start.X, end.X);
-            double maxDx = _imageWidth - Math.Max(start.X, end.X);
-            double minDy = -Math.Min(start.Y, end.Y);
-            double maxDy = _imageHeight - Math.Max(start.Y, end.Y);
-            delta.X = Math.Clamp(delta.X, minDx, maxDx);
-            delta.Y = Math.Clamp(delta.Y, minDy, maxDy);
-            start += delta;
-            end += delta;
-        }
-
-        measurements[index] = line with
-        {
-            StartX = start.X / _imageWidth,
-            StartY = start.Y / _imageHeight,
-            EndX = end.X / _imageWidth,
-            EndY = end.Y / _imageHeight,
-            DistanceMicrometers = (end - start).Length * MicrometersPerPixel,
-        };
+        if (_draggedLineId is not { } id) return;
+        var line = OfType<DomainLineMeasurement>().FirstOrDefault(item => item.Id == id);
+        if (line is null) return;
+        DomainLineMeasurement updated = _lineMeasurementTool.UpdateHandleDrag(line,
+            ViewToImage(viewPoint), _imageWidth, _imageHeight, MicrometersPerPixel);
+        ReplaceMeasurement(updated);
     }
 
     private void EndSelectedLineHandleDrag()
     {
+        _lineMeasurementTool.CancelHandleDrag();
         _isDraggingLineHandle = false;
         _draggedLineId = null;
         if (IsMouseCaptured) ReleaseMouseCapture();
@@ -2508,21 +1427,9 @@ public sealed class ZoomImageView : Border
 
     private void CompleteLine()
     {
-        if (_isDrawingLine)
-        {
-            double pixelLength = (_lineEndImage - _lineStartImage).Length;
-            if (pixelLength >= 1 && LineMeasurements is { } measurements)
-            {
-                measurements.Add(new LineMeasurement(
-                    Guid.NewGuid(),
-                    _lineStartImage.X / _imageWidth,
-                    _lineStartImage.Y / _imageHeight,
-                    _lineEndImage.X / _imageWidth,
-                    _lineEndImage.Y / _imageHeight,
-                    pixelLength * MicrometersPerPixel));
-            }
-        }
-        _isDrawingLine = false;
+        if (_lineMeasurementTool.TryCompleteConstruction(Guid.NewGuid(), _imageWidth, _imageHeight,
+            MicrometersPerPixel, out DomainLineMeasurement? line) && line is not null)
+            Measurements?.Add(line);
         if (IsMouseCaptured) ReleaseMouseCapture();
         Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode || IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
         InvalidateVisual();
@@ -2530,23 +1437,21 @@ public sealed class ZoomImageView : Border
 
     private void OnLostMouseCapture(object sender, MouseEventArgs e)
     {
+        _lineMeasurementTool.ClearConstruction();
+        _lineMeasurementTool.CancelHandleDrag();
+        _circleMeasurementTool.CancelHandleDrag();
+        _ellipseMeasurementTool.CancelHandleDrag();
+        _rectangleMeasurementTool.CancelHandleDrag();
+        _polylineMeasurementTool.CancelNodeDrag();
+        _freeContourMeasurementTool.CancelNodeDrag();
         _isPanning = false;
-        _isDrawingLine = false;
         _isDraggingLineHandle = false;
         _isDraggingCircleHandle = false;
         _isDraggingEllipseHandle = false;
-        _isDraggingFreeContourNode = false;
-        _isDraggingRectangleHandle = false;
-        _isDraggingPolylineNode = false;
         _isDraggingScaleBar = false;
         _draggedLineId = null;
         _draggedCircleId = null;
         _draggedEllipseId = null;
-        _draggedFreeContourId = null;
-        _draggedFreeContourNodeIndex = -1;
-        _draggedRectangleId = null;
-        _draggedPolylineId = null;
-        _draggedPolylineNodeIndex = -1;
         Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode || IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
         InvalidateVisual();
     }

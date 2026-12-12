@@ -4,6 +4,13 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using MicroLab.Wpf;
 
+using MicroLab.Measurement;
+using DomainLineMeasurement = MicroLab.Measurement.LineMeasurement;
+using DomainCircleMeasurement = MicroLab.Measurement.CircleMeasurement;
+using DomainEllipseMeasurement = MicroLab.Measurement.EllipseMeasurement;
+using DomainFreeContourMeasurement = MicroLab.Measurement.FreeContourMeasurement;
+using DomainRectangleMeasurement = MicroLab.Measurement.RectangleMeasurement;
+using DomainPolylineMeasurement = MicroLab.Measurement.PolylineMeasurement;
 namespace MicroLab.App;
 
 internal static class MeasurementOverlayRenderer
@@ -17,7 +24,7 @@ internal static class MeasurementOverlayRenderer
         using (DrawingContext context = visual.RenderOpen())
         {
             context.DrawImage(image, new Rect(0, 0, width, height));
-            foreach (var line in tab.LineMeasurements)
+            foreach (var line in tab.Measurements.OfType<DomainLineMeasurement>())
             {
                 Point start = new(line.StartX * width, line.StartY * height);
                 Point end = new(line.EndX * width, line.EndY * height);
@@ -26,7 +33,7 @@ internal static class MeasurementOverlayRenderer
                 DrawLabel(context, $"{Format(line.DistanceMicrometers, significantDigits)} мкм", middle, width, height);
             }
 
-            foreach (var circle in tab.CircleMeasurements)
+            foreach (var circle in tab.Measurements.OfType<DomainCircleMeasurement>())
             {
                 Point center = new(circle.CenterX * width, circle.CenterY * height);
                 double radius = circle.RadiusFraction * width;
@@ -35,7 +42,7 @@ internal static class MeasurementOverlayRenderer
                     new Point(center.X + radius + 8, center.Y - 10), width, height);
             }
 
-            foreach (var ellipse in tab.EllipseMeasurements)
+            foreach (var ellipse in tab.Measurements.OfType<DomainEllipseMeasurement>())
             {
                 Point center = new(ellipse.CenterX * width, ellipse.CenterY * height);
                 double axis1 = ellipse.SemiAxis1Fraction * width;
@@ -50,7 +57,7 @@ internal static class MeasurementOverlayRenderer
                     labelPoint, width, height);
             }
 
-            foreach (var contour in tab.FreeContourMeasurements)
+            foreach (var contour in tab.Measurements.OfType<DomainFreeContourMeasurement>())
             {
                 if (contour.Vertices.Length < 3) continue;
                 Point[] points = contour.Vertices.Select(point => new Point(point.X * width, point.Y * height)).ToArray();
@@ -67,7 +74,7 @@ internal static class MeasurementOverlayRenderer
                 DrawLabel(context, $"S = {Format(contour.AreaMicrometersSquared, significantDigits)} мкм²", anchor, width, height);
             }
 
-            foreach (var rectangle in tab.RectangleMeasurements)
+            foreach (var rectangle in tab.Measurements.OfType<DomainRectangleMeasurement>())
             {
                 Point center = new(rectangle.CenterX * width, rectangle.CenterY * height);
                 double halfWidth = rectangle.HalfWidthFraction * width;
@@ -84,7 +91,7 @@ internal static class MeasurementOverlayRenderer
                     anchor, width, height);
             }
 
-            foreach (var polyline in tab.PolylineMeasurements)
+            foreach (var polyline in tab.Measurements.OfType<DomainPolylineMeasurement>())
             {
                 if (polyline.Vertices.Length < 2) continue;
                 Point[] points = polyline.Vertices.Select(point => new Point(point.X * width, point.Y * height)).ToArray();

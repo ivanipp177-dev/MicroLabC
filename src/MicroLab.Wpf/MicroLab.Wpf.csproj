@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\MicroLab.Core\MicroLab.Core.csproj" />
+    <ProjectReference Include="..\MicroLab.Measurement\MicroLab.Measurement.csproj" />
   </ItemGroup>
 </Project>

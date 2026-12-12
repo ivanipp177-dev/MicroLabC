@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\MicroLab.Core\MicroLab.Core.csproj" />
     <ProjectReference Include="..\MicroLab.Wpf\MicroLab.Wpf.csproj" />
+    <ProjectReference Include="..\MicroLab.Measurement\MicroLab.Measurement.csproj" />
     <ProjectReference Include="..\MicroLab.Capture\MicroLab.Capture.csproj" />
     <ProjectReference Include="..\MicroLab.Recording\MicroLab.Recording.csproj" />
     <ProjectReference Include="..\MicroLab.Camera.ToupTek\MicroLab.Camera.ToupTek.csproj" />

@@ -1,4 +1,4 @@
-namespace MicroLab.Wpf;
+namespace MicroLab.Measurement;
 
 /// <summary>Измеренный прямоугольник в нормализованных координатах изображения.</summary>
 public sealed record RectangleMeasurement(
@@ -9,4 +9,4 @@ public sealed record RectangleMeasurement(
     double HalfHeightFraction,
     double AngleRadians,
     double WidthMicrometers,
-    double HeightMicrometers);
+    double HeightMicrometers) : IMeasurementFigure;

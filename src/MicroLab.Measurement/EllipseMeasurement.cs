@@ -1,4 +1,4 @@
-namespace MicroLab.Wpf;
+namespace MicroLab.Measurement;
 
 /// <summary>Измеренный эллипс в нормализованных координатах изображения.</summary>
 public sealed record EllipseMeasurement(
@@ -9,4 +9,4 @@ public sealed record EllipseMeasurement(
     double SemiAxis2Fraction,
     double AngleRadians,
     double SemiAxis1Micrometers,
-    double SemiAxis2Micrometers);
+    double SemiAxis2Micrometers) : IMeasurementFigure;

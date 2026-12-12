@@ -12,6 +12,7 @@ using MicroLab.Core;
 using MicroLab.Recording;
 using MicroLab.Wpf;
 
+using MicroLab.Measurement;
 namespace MicroLab.App;
 
 public sealed record CodecItem(VideoCodec Codec, string Name)
@@ -108,10 +109,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string ContrastLabel => $"Контраст, %: {Contrast:0}";
     public string GammaLabel => $"Гамма-коррекция: {Gamma:0.0}";
     public bool IsSnapshotSelected => SelectedWorkspaceTab is SnapshotTab;
+    public MeasurementToolKind ActiveMeasurementTool =>
+        IsLineMeasurementMode ? MeasurementToolKind.Line :
+        IsCircleMeasurementMode ? MeasurementToolKind.Circle :
+        IsEllipseMeasurementMode ? MeasurementToolKind.Ellipse :
+        IsFreeContourMeasurementMode ? MeasurementToolKind.FreeContour :
+        IsRectangleMeasurementMode ? MeasurementToolKind.Rectangle :
+        IsPolylineMeasurementMode ? MeasurementToolKind.Polyline : MeasurementToolKind.None;
     public bool HasMeasurementOverlay => SelectedWorkspaceTab is { } tab &&
-        (tab.LineMeasurements.Count > 0 || tab.CircleMeasurements.Count > 0 || tab.EllipseMeasurements.Count > 0 ||
-         tab.FreeContourMeasurements.Count > 0 || tab.RectangleMeasurements.Count > 0 ||
-         tab.PolylineMeasurements.Count > 0 || tab.ScaleBarVisible);
+        (tab.Measurements.Count > 0 || tab.ScaleBarVisible);
     public string SelectedImageInfo => SelectedWorkspaceTab is SnapshotTab snapshot
         ? $"{Path.GetFileName(snapshot.Path)}    {snapshot.Image.PixelWidth} × {snapshot.Image.PixelHeight} px    {snapshot.ZoomFactor:P1}"
         : "";
@@ -189,6 +195,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             IsRectangleMeasurementMode = false;
             IsPolylineMeasurementMode = false;
         }
+        OnPropertyChanged(nameof(ActiveMeasurementTool));
     }
 
     partial void OnIsCircleMeasurementModeChanged(bool value)
@@ -201,6 +208,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             IsRectangleMeasurementMode = false;
             IsPolylineMeasurementMode = false;
         }
+        OnPropertyChanged(nameof(ActiveMeasurementTool));
     }
 
     partial void OnIsEllipseMeasurementModeChanged(bool value)
@@ -213,6 +221,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             IsRectangleMeasurementMode = false;
             IsPolylineMeasurementMode = false;
         }
+        OnPropertyChanged(nameof(ActiveMeasurementTool));
     }
 
     partial void OnIsFreeContourMeasurementModeChanged(bool value)
@@ -225,6 +234,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             IsRectangleMeasurementMode = false;
             IsPolylineMeasurementMode = false;
         }
+        OnPropertyChanged(nameof(ActiveMeasurementTool));
     }
 
     partial void OnIsRectangleMeasurementModeChanged(bool value)
@@ -237,6 +247,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             IsFreeContourMeasurementMode = false;
             IsPolylineMeasurementMode = false;
         }
+        OnPropertyChanged(nameof(ActiveMeasurementTool));
     }
 
     partial void OnIsPolylineMeasurementModeChanged(bool value)
@@ -249,6 +260,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             IsFreeContourMeasurementMode = false;
             IsRectangleMeasurementMode = false;
         }
+        OnPropertyChanged(nameof(ActiveMeasurementTool));
     }
 
     partial void OnCurrentObjectiveMagnificationChanged(int value)

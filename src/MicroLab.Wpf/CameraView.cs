@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 
+using MicroLab.Measurement;
 namespace MicroLab.Wpf;
 
 /// <summary>Элемент для показа видео с масштабированием колесом мыши.</summary>
@@ -15,44 +16,15 @@ public sealed class CameraView : Border
     public static readonly DependencyProperty ViewportRectProperty = DependencyProperty.Register(
         nameof(ViewportRect), typeof(Rect), typeof(CameraView),
         new FrameworkPropertyMetadata(new Rect(0, 0, 1, 1)));
-    public static readonly DependencyProperty LineMeasurementsProperty = DependencyProperty.Register(
-        nameof(LineMeasurements), typeof(ObservableCollection<LineMeasurement>), typeof(CameraView));
-    public static readonly DependencyProperty IsLineMeasurementModeProperty = DependencyProperty.Register(
-        nameof(IsLineMeasurementMode), typeof(bool), typeof(CameraView));
+    public static readonly DependencyProperty MeasurementsProperty = DependencyProperty.Register(
+        nameof(Measurements), typeof(ObservableCollection<IMeasurementFigure>), typeof(CameraView));
+    public static readonly DependencyProperty ActiveMeasurementToolProperty = DependencyProperty.Register(
+        nameof(ActiveMeasurementTool), typeof(MeasurementToolKind), typeof(CameraView),
+        new PropertyMetadata(MeasurementToolKind.None));
     public static readonly DependencyProperty MicrometersPerPixelProperty = DependencyProperty.Register(
         nameof(MicrometersPerPixel), typeof(double), typeof(CameraView));
-    public static readonly DependencyProperty SelectedLineIdProperty = DependencyProperty.Register(
-        nameof(SelectedLineId), typeof(Guid?), typeof(CameraView));
-    public static readonly DependencyProperty CircleMeasurementsProperty = DependencyProperty.Register(
-        nameof(CircleMeasurements), typeof(ObservableCollection<CircleMeasurement>), typeof(CameraView));
-    public static readonly DependencyProperty IsCircleMeasurementModeProperty = DependencyProperty.Register(
-        nameof(IsCircleMeasurementMode), typeof(bool), typeof(CameraView));
-    public static readonly DependencyProperty SelectedCircleIdProperty = DependencyProperty.Register(
-        nameof(SelectedCircleId), typeof(Guid?), typeof(CameraView));
-    public static readonly DependencyProperty EllipseMeasurementsProperty = DependencyProperty.Register(
-        nameof(EllipseMeasurements), typeof(ObservableCollection<EllipseMeasurement>), typeof(CameraView));
-    public static readonly DependencyProperty IsEllipseMeasurementModeProperty = DependencyProperty.Register(
-        nameof(IsEllipseMeasurementMode), typeof(bool), typeof(CameraView));
-    public static readonly DependencyProperty SelectedEllipseIdProperty = DependencyProperty.Register(
-        nameof(SelectedEllipseId), typeof(Guid?), typeof(CameraView));
-    public static readonly DependencyProperty FreeContourMeasurementsProperty = DependencyProperty.Register(
-        nameof(FreeContourMeasurements), typeof(ObservableCollection<FreeContourMeasurement>), typeof(CameraView));
-    public static readonly DependencyProperty IsFreeContourMeasurementModeProperty = DependencyProperty.Register(
-        nameof(IsFreeContourMeasurementMode), typeof(bool), typeof(CameraView));
-    public static readonly DependencyProperty SelectedFreeContourIdProperty = DependencyProperty.Register(
-        nameof(SelectedFreeContourId), typeof(Guid?), typeof(CameraView));
-    public static readonly DependencyProperty RectangleMeasurementsProperty = DependencyProperty.Register(
-        nameof(RectangleMeasurements), typeof(ObservableCollection<RectangleMeasurement>), typeof(CameraView));
-    public static readonly DependencyProperty IsRectangleMeasurementModeProperty = DependencyProperty.Register(
-        nameof(IsRectangleMeasurementMode), typeof(bool), typeof(CameraView));
-    public static readonly DependencyProperty SelectedRectangleIdProperty = DependencyProperty.Register(
-        nameof(SelectedRectangleId), typeof(Guid?), typeof(CameraView));
-    public static readonly DependencyProperty PolylineMeasurementsProperty = DependencyProperty.Register(
-        nameof(PolylineMeasurements), typeof(ObservableCollection<PolylineMeasurement>), typeof(CameraView));
-    public static readonly DependencyProperty IsPolylineMeasurementModeProperty = DependencyProperty.Register(
-        nameof(IsPolylineMeasurementMode), typeof(bool), typeof(CameraView));
-    public static readonly DependencyProperty SelectedPolylineIdProperty = DependencyProperty.Register(
-        nameof(SelectedPolylineId), typeof(Guid?), typeof(CameraView));
+    public static readonly DependencyProperty SelectedMeasurementIdProperty = DependencyProperty.Register(
+        nameof(SelectedMeasurementId), typeof(Guid?), typeof(CameraView));
     public static readonly DependencyProperty ScaleBarVisibleProperty = DependencyProperty.Register(
         nameof(ScaleBarVisible), typeof(bool), typeof(CameraView));
     public static readonly DependencyProperty ScaleBarSelectedProperty = DependencyProperty.Register(
@@ -89,44 +61,14 @@ public sealed class CameraView : Border
         Child = grid;
         _zoomImage.SetBinding(ZoomImageView.ViewportRectProperty,
             new Binding(nameof(ViewportRect)) { Source = this, Mode = BindingMode.TwoWay });
-        _zoomImage.SetBinding(ZoomImageView.LineMeasurementsProperty,
-            new Binding(nameof(LineMeasurements)) { Source = this });
-        _zoomImage.SetBinding(ZoomImageView.IsLineMeasurementModeProperty,
-            new Binding(nameof(IsLineMeasurementMode)) { Source = this });
+        _zoomImage.SetBinding(ZoomImageView.MeasurementsProperty,
+            new Binding(nameof(Measurements)) { Source = this });
+        _zoomImage.SetBinding(ZoomImageView.ActiveMeasurementToolProperty,
+            new Binding(nameof(ActiveMeasurementTool)) { Source = this });
         _zoomImage.SetBinding(ZoomImageView.MicrometersPerPixelProperty,
             new Binding(nameof(MicrometersPerPixel)) { Source = this });
-        _zoomImage.SetBinding(ZoomImageView.SelectedLineIdProperty,
-            new Binding(nameof(SelectedLineId)) { Source = this, Mode = BindingMode.TwoWay });
-        _zoomImage.SetBinding(ZoomImageView.CircleMeasurementsProperty,
-            new Binding(nameof(CircleMeasurements)) { Source = this });
-        _zoomImage.SetBinding(ZoomImageView.IsCircleMeasurementModeProperty,
-            new Binding(nameof(IsCircleMeasurementMode)) { Source = this });
-        _zoomImage.SetBinding(ZoomImageView.SelectedCircleIdProperty,
-            new Binding(nameof(SelectedCircleId)) { Source = this, Mode = BindingMode.TwoWay });
-        _zoomImage.SetBinding(ZoomImageView.EllipseMeasurementsProperty,
-            new Binding(nameof(EllipseMeasurements)) { Source = this });
-        _zoomImage.SetBinding(ZoomImageView.IsEllipseMeasurementModeProperty,
-            new Binding(nameof(IsEllipseMeasurementMode)) { Source = this });
-        _zoomImage.SetBinding(ZoomImageView.SelectedEllipseIdProperty,
-            new Binding(nameof(SelectedEllipseId)) { Source = this, Mode = BindingMode.TwoWay });
-        _zoomImage.SetBinding(ZoomImageView.FreeContourMeasurementsProperty,
-            new Binding(nameof(FreeContourMeasurements)) { Source = this });
-        _zoomImage.SetBinding(ZoomImageView.IsFreeContourMeasurementModeProperty,
-            new Binding(nameof(IsFreeContourMeasurementMode)) { Source = this });
-        _zoomImage.SetBinding(ZoomImageView.SelectedFreeContourIdProperty,
-            new Binding(nameof(SelectedFreeContourId)) { Source = this, Mode = BindingMode.TwoWay });
-        _zoomImage.SetBinding(ZoomImageView.RectangleMeasurementsProperty,
-            new Binding(nameof(RectangleMeasurements)) { Source = this });
-        _zoomImage.SetBinding(ZoomImageView.IsRectangleMeasurementModeProperty,
-            new Binding(nameof(IsRectangleMeasurementMode)) { Source = this });
-        _zoomImage.SetBinding(ZoomImageView.SelectedRectangleIdProperty,
-            new Binding(nameof(SelectedRectangleId)) { Source = this, Mode = BindingMode.TwoWay });
-        _zoomImage.SetBinding(ZoomImageView.PolylineMeasurementsProperty,
-            new Binding(nameof(PolylineMeasurements)) { Source = this });
-        _zoomImage.SetBinding(ZoomImageView.IsPolylineMeasurementModeProperty,
-            new Binding(nameof(IsPolylineMeasurementMode)) { Source = this });
-        _zoomImage.SetBinding(ZoomImageView.SelectedPolylineIdProperty,
-            new Binding(nameof(SelectedPolylineId)) { Source = this, Mode = BindingMode.TwoWay });
+        _zoomImage.SetBinding(ZoomImageView.SelectedMeasurementIdProperty,
+            new Binding(nameof(SelectedMeasurementId)) { Source = this, Mode = BindingMode.TwoWay });
         _zoomImage.SetBinding(ZoomImageView.ScaleBarVisibleProperty,
             new Binding(nameof(ScaleBarVisible)) { Source = this, Mode = BindingMode.TwoWay });
         _zoomImage.SetBinding(ZoomImageView.ScaleBarSelectedProperty,
@@ -153,16 +95,16 @@ public sealed class CameraView : Border
         set => SetValue(ViewportRectProperty, value);
     }
 
-    public ObservableCollection<LineMeasurement>? LineMeasurements
+    public ObservableCollection<IMeasurementFigure>? Measurements
     {
-        get => (ObservableCollection<LineMeasurement>?)GetValue(LineMeasurementsProperty);
-        set => SetValue(LineMeasurementsProperty, value);
+        get => (ObservableCollection<IMeasurementFigure>?)GetValue(MeasurementsProperty);
+        set => SetValue(MeasurementsProperty, value);
     }
 
-    public bool IsLineMeasurementMode
+    public MeasurementToolKind ActiveMeasurementTool
     {
-        get => (bool)GetValue(IsLineMeasurementModeProperty);
-        set => SetValue(IsLineMeasurementModeProperty, value);
+        get => (MeasurementToolKind)GetValue(ActiveMeasurementToolProperty);
+        set => SetValue(ActiveMeasurementToolProperty, value);
     }
 
     public double MicrometersPerPixel
@@ -171,100 +113,10 @@ public sealed class CameraView : Border
         set => SetValue(MicrometersPerPixelProperty, value);
     }
 
-    public Guid? SelectedLineId
+    public Guid? SelectedMeasurementId
     {
-        get => (Guid?)GetValue(SelectedLineIdProperty);
-        set => SetValue(SelectedLineIdProperty, value);
-    }
-
-    public ObservableCollection<CircleMeasurement>? CircleMeasurements
-    {
-        get => (ObservableCollection<CircleMeasurement>?)GetValue(CircleMeasurementsProperty);
-        set => SetValue(CircleMeasurementsProperty, value);
-    }
-
-    public bool IsCircleMeasurementMode
-    {
-        get => (bool)GetValue(IsCircleMeasurementModeProperty);
-        set => SetValue(IsCircleMeasurementModeProperty, value);
-    }
-
-    public Guid? SelectedCircleId
-    {
-        get => (Guid?)GetValue(SelectedCircleIdProperty);
-        set => SetValue(SelectedCircleIdProperty, value);
-    }
-
-    public ObservableCollection<EllipseMeasurement>? EllipseMeasurements
-    {
-        get => (ObservableCollection<EllipseMeasurement>?)GetValue(EllipseMeasurementsProperty);
-        set => SetValue(EllipseMeasurementsProperty, value);
-    }
-
-    public bool IsEllipseMeasurementMode
-    {
-        get => (bool)GetValue(IsEllipseMeasurementModeProperty);
-        set => SetValue(IsEllipseMeasurementModeProperty, value);
-    }
-
-    public Guid? SelectedEllipseId
-    {
-        get => (Guid?)GetValue(SelectedEllipseIdProperty);
-        set => SetValue(SelectedEllipseIdProperty, value);
-    }
-
-    public ObservableCollection<FreeContourMeasurement>? FreeContourMeasurements
-    {
-        get => (ObservableCollection<FreeContourMeasurement>?)GetValue(FreeContourMeasurementsProperty);
-        set => SetValue(FreeContourMeasurementsProperty, value);
-    }
-
-    public bool IsFreeContourMeasurementMode
-    {
-        get => (bool)GetValue(IsFreeContourMeasurementModeProperty);
-        set => SetValue(IsFreeContourMeasurementModeProperty, value);
-    }
-
-    public Guid? SelectedFreeContourId
-    {
-        get => (Guid?)GetValue(SelectedFreeContourIdProperty);
-        set => SetValue(SelectedFreeContourIdProperty, value);
-    }
-
-    public ObservableCollection<RectangleMeasurement>? RectangleMeasurements
-    {
-        get => (ObservableCollection<RectangleMeasurement>?)GetValue(RectangleMeasurementsProperty);
-        set => SetValue(RectangleMeasurementsProperty, value);
-    }
-
-    public bool IsRectangleMeasurementMode
-    {
-        get => (bool)GetValue(IsRectangleMeasurementModeProperty);
-        set => SetValue(IsRectangleMeasurementModeProperty, value);
-    }
-
-    public Guid? SelectedRectangleId
-    {
-        get => (Guid?)GetValue(SelectedRectangleIdProperty);
-        set => SetValue(SelectedRectangleIdProperty, value);
-    }
-
-    public ObservableCollection<PolylineMeasurement>? PolylineMeasurements
-    {
-        get => (ObservableCollection<PolylineMeasurement>?)GetValue(PolylineMeasurementsProperty);
-        set => SetValue(PolylineMeasurementsProperty, value);
-    }
-
-    public bool IsPolylineMeasurementMode
-    {
-        get => (bool)GetValue(IsPolylineMeasurementModeProperty);
-        set => SetValue(IsPolylineMeasurementModeProperty, value);
-    }
-
-    public Guid? SelectedPolylineId
-    {
-        get => (Guid?)GetValue(SelectedPolylineIdProperty);
-        set => SetValue(SelectedPolylineIdProperty, value);
+        get => (Guid?)GetValue(SelectedMeasurementIdProperty);
+        set => SetValue(SelectedMeasurementIdProperty, value);
     }
 
     public bool ScaleBarVisible
