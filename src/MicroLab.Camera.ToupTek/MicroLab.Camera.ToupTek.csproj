@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\MicroLab.Core\MicroLab.Core.csproj" />
+    <ProjectReference Include="..\MicroLab.Imaging\MicroLab.Imaging.csproj" />
   </ItemGroup>
   <!-- Обёртка производителя компилируется прямо из SDK, в репозиторий её не копируем -->
   <ItemGroup>

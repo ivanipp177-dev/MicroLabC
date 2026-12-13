@@ -44,19 +44,21 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,14">
             <TextBlock Text="Объектив" VerticalAlignment="Center" Margin="0,0,12,0"/>
-            <RadioButton x:Name="Objective4Radio" Content="4×" GroupName="Objective" IsChecked="True" Style="{StaticResource ObjectiveRadioStyle}"/>
-            <RadioButton x:Name="Objective10Radio" Content="10×" GroupName="Objective" Style="{StaticResource ObjectiveRadioStyle}"/>
-            <RadioButton x:Name="Objective20Radio" Content="20×" GroupName="Objective" Style="{StaticResource ObjectiveRadioStyle}"/>
-            <RadioButton x:Name="Objective40Radio" Content="40×" GroupName="Objective" Style="{StaticResource ObjectiveRadioStyle}"/>
-            <RadioButton x:Name="Objective100Radio" Content="100×" GroupName="Objective" Style="{StaticResource ObjectiveRadioStyle}"/>
-            <Button Width="42" Height="42" Margin="6,0,0,0" Padding="0" FontSize="20" Content="⚙"
-                    ToolTip="Настройка набора объективов (пока не подключена)"/>
+            <ComboBox x:Name="ObjectiveComboBox" Width="130" SelectedValuePath="Magnification"
+                      VerticalContentAlignment="Center">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Magnification, StringFormat={}{0}×}"/>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
         </StackPanel>
 
         <StackPanel Grid.Row="1" Margin="0,0,0,12">
@@ -86,24 +88,30 @@
                          ToolTip="Для остальных объективов значения будут оценены пропорционально отношению кратностей."/>
         </StackPanel>
 
-        <Button Grid.Row="3" Content="Калибровать" Click="Calibrate_Click" HorizontalAlignment="Right"
+        <Button x:Name="CalibrateButton" Grid.Row="3" Content="Калибровать" Click="Calibrate_Click" HorizontalAlignment="Right"
                 MinWidth="120" Padding="14,7" Margin="0,0,0,10"/>
 
         <TextBlock x:Name="CalibrationResultText" Grid.Row="4" TextWrapping="Wrap" Foreground="#FF23466B"
                    Margin="0,0,0,10"/>
 
-        <DataGrid x:Name="CalibrationGrid" Grid.Row="5" AutoGenerateColumns="False" IsReadOnly="True"
-                  CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Single"
-                  HeadersVisibility="Column" GridLinesVisibility="All"
-                  ToolTip="Размер пикселя хранится вместе с разрешением и пересчитывается при его изменении.">
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="Объектив" Binding="{Binding Objective}" Width="1.2*"/>
-                <DataGridTextColumn Header="Разрешение" Binding="{Binding Resolution}" Width="1.5*"/>
-                <DataGridTextColumn Header="Размер пикселя, мкм" Binding="{Binding PixelSizeMicrometers}" Width="1.5*"/>
-            </DataGrid.Columns>
+        <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="0,0,0,6">
+            <Button Content="Удалить строку" Click="DeleteRow_Click" Padding="9,4" Margin="0,0,8,0"
+                    ToolTip="Удалить калибровки выделенного объектива (Del)"/>
+            <Button Content="Удалить столбец" Click="DeleteColumn_Click" Padding="9,4"
+                    ToolTip="Удалить калибровки выделенного разрешения (Del)"/>
+            <TextBlock Text="Столбцы соответствуют разрешениям выбранной камеры; ячейки — мкм/px."
+                       Foreground="#FF626B75" VerticalAlignment="Center" Margin="12,0,0,0"/>
+        </StackPanel>
+
+        <DataGrid x:Name="CalibrationGrid" Grid.Row="6" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Extended"
+                  SelectionUnit="CellOrRowHeader" HeadersVisibility="All" GridLinesVisibility="All"
+                  PreviewKeyDown="CalibrationGrid_PreviewKeyDown"
+                  PreviewMouseLeftButtonDown="CalibrationGrid_PreviewMouseLeftButtonDown"
+                  ToolTip="≈ перед значением означает оценку по ближайшей калибровке с пересчётом пропорционально ширине кадра. Выберите строку или заголовок столбца; Del удаляет калибровки.">
         </DataGrid>
 
-        <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+        <StackPanel Grid.Row="7" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
             <Button Content="Сохранить" IsDefault="True" Click="Save_Click" MinWidth="100"
                     Margin="0,0,8,0" Padding="12,6"/>
             <Button Content="Отменить" IsCancel="True" MinWidth="90" Padding="12,6"/>

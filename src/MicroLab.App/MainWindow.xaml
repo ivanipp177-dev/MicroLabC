@@ -7,8 +7,7 @@
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
-        <local:ObjectiveMagnificationConverter x:Key="ObjectiveMagnificationConverter"/>
-        <Style x:Key="ObjectiveSelectorStyle" TargetType="RadioButton">
+        <Style x:Key="ObjectiveSelectorStyle" TargetType="ListBoxItem">
             <Setter Property="Width" Value="42"/>
             <Setter Property="Height" Value="42"/>
             <Setter Property="Margin" Value="2"/>
@@ -17,13 +16,13 @@
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
+                    <ControlTemplate TargetType="ListBoxItem">
                         <Border x:Name="SelectorBorder" Background="#FFF3F4F6" BorderBrush="#FFB8BEC5"
                                 BorderThickness="1" CornerRadius="4">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
+                            <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="SelectorBorder" Property="Background" Value="#FFE8F2FC"/>
                                 <Setter TargetName="SelectorBorder" Property="BorderBrush" Value="#FF367FB5"/>
                                 <Setter TargetName="SelectorBorder" Property="BorderThickness" Value="2"/>
@@ -124,6 +123,7 @@
             </MenuItem>
             <MenuItem Header="Настройки">
                 <MenuItem Header="Камера..." Click="CameraSettings_Click"/>
+                <MenuItem Header="Оптическая система..." Click="OpticalSystemSettings_Click"/>
                 <MenuItem Header="Файлы..." Click="FilesSettings_Click"/>
                 <MenuItem Header="Папка видеозаписей..." Click="SettingsFolders_Click"/>
                 <MenuItem Header="Калибровка..." Click="Calibration_Click"/>
@@ -149,23 +149,25 @@
                 <GroupBox Grid.Row="0" Header="Предпросмотр"
                           HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}" Margin="8,8,8,4">
                     <StackPanel>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8">
-                            <RadioButton Content="4×" GroupName="MainObjective"
-                                         IsChecked="{Binding CurrentObjectiveMagnification, Converter={StaticResource ObjectiveMagnificationConverter}, ConverterParameter=4, Mode=TwoWay}"
-                                         Style="{StaticResource ObjectiveSelectorStyle}"/>
-                            <RadioButton Content="10×" GroupName="MainObjective"
-                                         IsChecked="{Binding CurrentObjectiveMagnification, Converter={StaticResource ObjectiveMagnificationConverter}, ConverterParameter=10, Mode=TwoWay}"
-                                         Style="{StaticResource ObjectiveSelectorStyle}"/>
-                            <RadioButton Content="20×" GroupName="MainObjective"
-                                         IsChecked="{Binding CurrentObjectiveMagnification, Converter={StaticResource ObjectiveMagnificationConverter}, ConverterParameter=20, Mode=TwoWay}"
-                                         Style="{StaticResource ObjectiveSelectorStyle}"/>
-                            <RadioButton Content="40×" GroupName="MainObjective"
-                                         IsChecked="{Binding CurrentObjectiveMagnification, Converter={StaticResource ObjectiveMagnificationConverter}, ConverterParameter=40, Mode=TwoWay}"
-                                         Style="{StaticResource ObjectiveSelectorStyle}"/>
-                            <RadioButton Content="100×" GroupName="MainObjective"
-                                         IsChecked="{Binding CurrentObjectiveMagnification, Converter={StaticResource ObjectiveMagnificationConverter}, ConverterParameter=100, Mode=TwoWay}"
-                                         Style="{StaticResource ObjectiveSelectorStyle}"/>
-                        </StackPanel>
+                        <ListBox ItemsSource="{Binding Objectives}"
+                                 SelectedValuePath="Magnification"
+                                 SelectedValue="{Binding CurrentObjectiveMagnification, Mode=TwoWay}"
+                                 ItemContainerStyle="{StaticResource ObjectiveSelectorStyle}"
+                                 FocusVisualStyle="{x:Null}"
+                                 HorizontalAlignment="Center" BorderThickness="0" Background="Transparent"
+                                 Margin="0,0,0,8" SelectionMode="Single">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Magnification, StringFormat={}{0}×}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
                         <Border Height="130" Background="#FF171717" BorderBrush="#FF777777" BorderThickness="1">
                             <local:ViewportThumbnail Source="{Binding MiniPreviewSource}"
                                                      ViewportRect="{Binding MiniViewportRect}"
@@ -336,6 +338,57 @@
                         </Expander>
                     </StackPanel>
                 </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <Border DockPanel.Dock="Right" BorderBrush="#FFD0D0D0" BorderThickness="1,0,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="30"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <ToggleButton Grid.Column="0" IsChecked="{Binding IsResultsPanelOpen, Mode=TwoWay}"
+                              ToolTip="Скрыть или показать результаты измерений" Padding="2" MinHeight="120">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock Text="Σ" FontSize="16" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Результаты" Margin="0,8,0,0" HorizontalAlignment="Center">
+                            <TextBlock.LayoutTransform>
+                                <RotateTransform Angle="270"/>
+                            </TextBlock.LayoutTransform>
+                        </TextBlock>
+                    </StackPanel>
+                </ToggleButton>
+                <Border Grid.Column="1" Width="380" BorderBrush="#FFE0E0E0" BorderThickness="1,0,0,0"
+                        Visibility="{Binding IsResultsPanelOpen, Converter={StaticResource BoolToVis}}">
+                    <DockPanel LastChildFill="True">
+                        <DockPanel DockPanel.Dock="Top" Margin="10,8,10,6">
+                            <Button DockPanel.Dock="Right" Content="Экспорт CSV" Click="ExportMeasurementResults_Click"
+                                    IsEnabled="{Binding HasMeasurementResults}" Padding="9,4"
+                                    ToolTip="Сохранить текущую таблицу измерений в CSV"/>
+                            <TextBlock Text="Результаты измерений" VerticalAlignment="Center"
+                                       FontSize="15" FontWeight="SemiBold" Foreground="#FF23466B"/>
+                        </DockPanel>
+                        <DataGrid ItemsSource="{Binding MeasurementResultRows}" AutoGenerateColumns="False"
+                                  IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                  SelectionMode="Single" Margin="8,0,8,8">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Фигура" Binding="{Binding Figure}" Width="115"/>
+                                <DataGridTemplateColumn Header="Результат" Width="*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="4,3">
+                                                <TextBlock Text="{Binding Values}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding Details}" Foreground="#FF59636E"
+                                                           TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+                </Border>
             </Grid>
         </Border>
 

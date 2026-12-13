@@ -29,6 +29,8 @@ internal sealed class AppPreferences
     public string SnapshotPrefix { get; set; } = "snap";
     public ImageFileFormat SnapshotFormat { get; set; } = ImageFileFormat.Png;
     public int CurrentObjectiveMagnification { get; set; } = 4;
+    public List<ObjectiveProfile> Objectives { get; set; } = ObjectiveProfile.CreateDefaults();
+    public double? CMountMagnification { get; set; }
     public int MeasurementSignificantDigits { get; set; } = 2;
     public string MeasurementLineColorHex { get; set; } = "#FFFFFF00";
     public double ScaleBarLengthMicrometers { get; set; } = 10;
@@ -71,8 +73,24 @@ internal sealed class AppPreferences
                 preferences.SnapshotPrefix = "snap";
             if (!Enum.IsDefined(preferences.SnapshotFormat))
                 preferences.SnapshotFormat = ImageFileFormat.Png;
-            if (preferences.CurrentObjectiveMagnification is not (4 or 10 or 20 or 40 or 100))
-                preferences.CurrentObjectiveMagnification = 4;
+            preferences.Objectives ??= ObjectiveProfile.CreateDefaults();
+            preferences.Objectives = preferences.Objectives
+                .Where(objective => objective is not null && objective.Magnification > 0 &&
+                    (!objective.NumericalAperture.HasValue ||
+                     (double.IsFinite(objective.NumericalAperture.Value) && objective.NumericalAperture.Value > 0)) &&
+                    (!objective.WorkingDistanceMm.HasValue ||
+                     (double.IsFinite(objective.WorkingDistanceMm.Value) && objective.WorkingDistanceMm.Value > 0)))
+                .GroupBy(objective => objective.Magnification)
+                .Select(group => group.First())
+                .OrderBy(objective => objective.Magnification)
+                .ToList();
+            if (preferences.Objectives.Count == 0)
+                preferences.Objectives = ObjectiveProfile.CreateDefaults();
+            if (preferences.Objectives.All(objective => objective.Magnification != preferences.CurrentObjectiveMagnification))
+                preferences.CurrentObjectiveMagnification = preferences.Objectives[0].Magnification;
+            if (preferences.CMountMagnification is { } cMount &&
+                (!double.IsFinite(cMount) || cMount < 0.30 || cMount > 2.50))
+                preferences.CMountMagnification = null;
             if (preferences.MeasurementSignificantDigits is < 2 or > 4)
                 preferences.MeasurementSignificantDigits = 2;
             if (!MeasurementSettingsDraft.LineColors.Any(option =>

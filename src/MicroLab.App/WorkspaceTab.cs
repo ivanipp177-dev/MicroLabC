@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media.Imaging;
 using MicroLab.Wpf;
 using MicroLab.Measurement;
+using MicroLab.Imaging;
 using DomainLineMeasurement = MicroLab.Measurement.LineMeasurement;
 using DomainCircleMeasurement = MicroLab.Measurement.CircleMeasurement;
 using DomainEllipseMeasurement = MicroLab.Measurement.EllipseMeasurement;
@@ -350,13 +351,14 @@ public abstract class WorkspaceTab : INotifyPropertyChanged
 
 public sealed class LivePreviewTab() : WorkspaceTab("Камера", canClose: false);
 
-public sealed class SnapshotTab(string path, BitmapImage image) : WorkspaceTab(System.IO.Path.GetFileName(path), canClose: true)
+public sealed class SnapshotTab(string path, BitmapImage image, ImageDocumentMetadata? metadata = null) : WorkspaceTab(System.IO.Path.GetFileName(path), canClose: true)
 {
     private double _zoomFactor = 1;
     private BitmapSource _displayImage = image;
 
     public string Path { get; } = path;
     public BitmapImage Image { get; } = image;
+    public ImageDocumentMetadata? Metadata { get; set; } = metadata;
     public BitmapSource DisplayImage
     {
         get => _displayImage;

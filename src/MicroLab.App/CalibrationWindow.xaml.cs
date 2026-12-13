@@ -2,43 +2,73 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
+using MicroLab.Core;
 
 namespace MicroLab.App;
 
 public partial class CalibrationWindow : Window
 {
-    private static readonly int[] Objectives = [4, 10, 20, 40, 100];
     private readonly BitmapSource? _currentImage;
     private readonly List<CalibrationRecord> _records;
+    private readonly int[] _objectiveMagnifications;
+    private readonly Resolution[] _supportedResolutions;
+    private readonly Dictionary<DataGridColumn, Resolution> _resolutionColumns = [];
     private readonly ObservableCollection<CalibrationTableRow> _rows = [];
+    private DataGridColumn? _selectedResolutionColumn;
 
     public CalibrationWindow(BitmapSource? currentImage, IEnumerable<CalibrationRecord> existingRecords,
-        int selectedObjectiveMagnification)
+        int selectedObjectiveMagnification, IEnumerable<ObjectiveProfile> objectives,
+        IEnumerable<Resolution> supportedResolutions)
     {
         InitializeComponent();
         _currentImage = currentImage;
-        switch (selectedObjectiveMagnification)
-        {
-            case 10: Objective10Radio.IsChecked = true; break;
-            case 20: Objective20Radio.IsChecked = true; break;
-            case 40: Objective40Radio.IsChecked = true; break;
-            case 100: Objective100Radio.IsChecked = true; break;
-            default: Objective4Radio.IsChecked = true; break;
-        }
         _records = existingRecords.ToList();
+        _objectiveMagnifications = objectives
+            .Select(objective => objective.Magnification)
+            .Where(magnification => magnification > 0)
+            .Distinct()
+            .Order()
+            .ToArray();
+        if (_objectiveMagnifications.Length == 0)
+            _objectiveMagnifications = [selectedObjectiveMagnification > 0 ? selectedObjectiveMagnification : 4];
+        _supportedResolutions = supportedResolutions
+            .Where(resolution => resolution.Width > 0 && resolution.Height > 0)
+            .GroupBy(resolution => (resolution.Width, resolution.Height))
+            .Select(group => group.First())
+            .OrderBy(resolution => (long)resolution.Width * resolution.Height)
+            .ThenBy(resolution => resolution.Width)
+            .ToArray();
+
+        ObjectiveComboBox.ItemsSource = _objectiveMagnifications
+            .Select(magnification => new ObjectiveProfile { Magnification = magnification })
+            .ToArray();
+        ObjectiveComboBox.SelectedValue = _objectiveMagnifications.Contains(selectedObjectiveMagnification)
+            ? selectedObjectiveMagnification
+            : _objectiveMagnifications[0];
         CalibrationGrid.ItemsSource = _rows;
+
         if (_currentImage is null)
         {
             CurrentImageRadio.IsEnabled = false;
             FileSourceRadio.IsChecked = true;
         }
-        RefreshRows();
+        if (_supportedResolutions.Length == 0)
+        {
+            CalibrateButtonEnabled(false);
+            CalibrationResultText.Text = "Сначала выберите камеру с доступными разрешениями.";
+        }
+        RefreshTable();
     }
 
     public IReadOnlyList<CalibrationRecord> CalibrationRecords => _records;
-    public int SelectedObjectiveMagnification => GetSelectedObjective();
+    public int SelectedObjectiveMagnification =>
+        ObjectiveComboBox.SelectedValue is int value ? value : _objectiveMagnifications[0];
 
     private void BrowseImage_Click(object sender, RoutedEventArgs e)
     {
@@ -62,12 +92,14 @@ public partial class CalibrationWindow : Window
         {
             BitmapSource image = GetInputImage();
             var result = MicrometerCalibrationAnalyzer.Analyze(image);
-            int selectedObjective = GetSelectedObjective();
-            int[] magnifications = AllObjectivesRadio.IsChecked == true ? Objectives : [selectedObjective];
+            int selectedObjective = SelectedObjectiveMagnification;
+            int[] magnifications = AllObjectivesRadio.IsChecked == true
+                ? _objectiveMagnifications
+                : [selectedObjective];
 
             foreach (int magnification in magnifications)
             {
-                // При пересчёте на остальные объективы используем отношение их кратностей.
+                // Пока сохраняем существующее поведение оценки масштаба для остальных объективов.
                 double scaleFactor = (double)selectedObjective / magnification;
                 var record = new CalibrationRecord(
                     magnification,
@@ -84,7 +116,7 @@ public partial class CalibrationWindow : Window
                 else _records.Add(record);
             }
 
-            RefreshRows();
+            RefreshTable();
             CalibrationResultText.Text =
                 $"Распознано отметок: {result.DetectedMarks}; крайние отметки разделены {result.MinimumIntervals} минимальными интервалами. " +
                 $"Проекция между ними: {result.DistanceBetweenExtremeMarksPixels:0.0} px; шаг: {result.MarkPitchPixels:0.0} px; " +
@@ -116,35 +148,177 @@ public partial class CalibrationWindow : Window
         return image;
     }
 
-    private int GetSelectedObjective() =>
-        Objective10Radio.IsChecked == true ? 10 :
-        Objective20Radio.IsChecked == true ? 20 :
-        Objective40Radio.IsChecked == true ? 40 :
-        Objective100Radio.IsChecked == true ? 100 : 4;
-
-    private void RefreshRows()
+    private void RefreshTable()
     {
+        _selectedResolutionColumn = null;
         _rows.Clear();
-        foreach (int objective in Objectives)
+        CalibrationGrid.Columns.Clear();
+        _resolutionColumns.Clear();
+        CalibrationGrid.Columns.Add(new DataGridTextColumn
         {
-            var objectiveRecords = _records
-                .Where(record => record.ObjectiveMagnification == objective)
-                .OrderByDescending(record => record.CalibratedAt)
-                .ToArray();
-            if (objectiveRecords.Length == 0)
+            Header = "Объектив",
+            Binding = new System.Windows.Data.Binding(nameof(CalibrationTableRow.Objective)),
+            Width = new DataGridLength(1.2, DataGridLengthUnitType.Star),
+            IsReadOnly = true,
+        });
+
+        foreach (Resolution resolution in _supportedResolutions)
+        {
+            string lookupKey = ResolutionLookupKey(resolution.Width, resolution.Height);
+            var column = new DataGridTextColumn
             {
-                _rows.Add(new CalibrationTableRow($"{objective}×", "—", "—"));
-                continue;
+                Header = $"{resolution.Width}х{resolution.Height}",
+                Binding = new System.Windows.Data.Binding($"PixelSizes[{lookupKey}]")
+                {
+                    Mode = System.Windows.Data.BindingMode.OneWay,
+                    TargetNullValue = "—",
+                },
+                Width = new DataGridLength(1, DataGridLengthUnitType.Star),
+                IsReadOnly = true,
+            };
+            CalibrationGrid.Columns.Add(column);
+            _resolutionColumns[column] = resolution;
+        }
+
+        foreach (int magnification in _objectiveMagnifications)
+        {
+            var values = new Dictionary<string, string>();
+            var objectiveRecords = _records
+                .Where(item => item.ObjectiveMagnification == magnification && item.Width > 0 && item.Height > 0 &&
+                    double.IsFinite(item.MicrometersPerPixel) && item.MicrometersPerPixel > 0)
+                .ToArray();
+            foreach (Resolution resolution in _supportedResolutions)
+            {
+                var record = objectiveRecords
+                    .Where(item => item.Width == resolution.Width && item.Height == resolution.Height)
+                    .OrderByDescending(item => item.CalibratedAt)
+                    .FirstOrDefault();
+                bool isApproximation = false;
+                if (record is null)
+                {
+                    record = objectiveRecords
+                        .OrderBy(item => Math.Abs(Math.Log((double)item.Width / resolution.Width)))
+                        .ThenByDescending(item => item.CalibratedAt)
+                        .FirstOrDefault();
+                    isApproximation = record is not null;
+                }
+
+                string value = record is null
+                    ? "—"
+                    : (record.MicrometersPerPixel * record.Width / resolution.Width)
+                        .ToString("0.######", CultureInfo.CurrentCulture);
+                values[ResolutionLookupKey(resolution.Width, resolution.Height)] =
+                    isApproximation ? $"≈ {value}" : value;
             }
-            foreach (var record in objectiveRecords)
-                _rows.Add(new CalibrationTableRow(
-                    $"{objective}×",
-                    $"{record.Width} × {record.Height}",
-                    record.MicrometersPerPixel.ToString("0.######", CultureInfo.CurrentCulture)));
+            _rows.Add(new CalibrationTableRow(magnification, values));
         }
     }
+
+    private static string ResolutionLookupKey(int width, int height) => $"{width}x{height}";
+
+    private void DeleteRow_Click(object sender, RoutedEventArgs e) => DeleteSelectedRow();
+
+    private void DeleteColumn_Click(object sender, RoutedEventArgs e) => DeleteSelectedColumn();
+
+    private void CalibrationGrid_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        DependencyObject? source = e.OriginalSource as DependencyObject;
+        while (source is not null && source is not DataGridColumnHeader)
+            source = VisualTreeHelper.GetParent(source);
+        if (source is not DataGridColumnHeader header || !_resolutionColumns.ContainsKey(header.Column))
+        {
+            if (_selectedResolutionColumn is not null)
+            {
+                var previousHeader = FindColumnHeader(_selectedResolutionColumn);
+                if (previousHeader is not null) previousHeader.ClearValue(Control.BackgroundProperty);
+            }
+            _selectedResolutionColumn = null;
+            return;
+        }
+
+        if (_selectedResolutionColumn is not null)
+        {
+            var previousHeader = FindColumnHeader(_selectedResolutionColumn);
+            if (previousHeader is not null) previousHeader.ClearValue(Control.BackgroundProperty);
+        }
+        _selectedResolutionColumn = header.Column;
+        header.Background = new SolidColorBrush(Color.FromRgb(220, 235, 250));
+        CalibrationGrid.Focus();
+        e.Handled = true;
+    }
+
+    private DataGridColumnHeader? FindColumnHeader(DataGridColumn column)
+    {
+        foreach (var header in FindVisualChildren<DataGridColumnHeader>(CalibrationGrid))
+            if (ReferenceEquals(header.Column, column)) return header;
+        return null;
+    }
+
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) yield return match;
+            foreach (T descendant in FindVisualChildren<T>(child)) yield return descendant;
+        }
+    }
+
+    private void CalibrationGrid_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Delete) return;
+        if (_selectedResolutionColumn is not null)
+            DeleteSelectedColumn();
+        else if (Keyboard.FocusedElement is DataGridCell cell && _resolutionColumns.ContainsKey(cell.Column))
+            DeleteSelectedColumn();
+        else if (Keyboard.FocusedElement is DataGridRowHeader || CalibrationGrid.SelectedItem is CalibrationTableRow)
+            DeleteSelectedRow();
+        else if (CalibrationGrid.CurrentCell.Column is { } currentColumn && _resolutionColumns.ContainsKey(currentColumn))
+            DeleteSelectedColumn();
+        else
+            return;
+        e.Handled = true;
+    }
+
+    private void DeleteSelectedRow()
+    {
+        if (CalibrationGrid.SelectedItem is not CalibrationTableRow row) return;
+        if (MessageBox.Show(this, $"Удалить калибровки для объектива {row.Magnification}×?",
+            "Удаление строки", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+        _records.RemoveAll(record => record.ObjectiveMagnification == row.Magnification);
+        CalibrationResultText.Text = $"Удалены калибровки объектива {row.Magnification}×.";
+        RefreshTable();
+    }
+
+    private void DeleteSelectedColumn()
+    {
+        DataGridColumn? column = _selectedResolutionColumn ?? CalibrationGrid.CurrentCell.Column;
+        if (column is null || !_resolutionColumns.TryGetValue(column, out Resolution resolution))
+        {
+            column = CalibrationGrid.SelectedCells
+                .Select(cell => cell.Column)
+                .LastOrDefault(candidate => _resolutionColumns.ContainsKey(candidate));
+            if (column is null || !_resolutionColumns.TryGetValue(column, out resolution)) return;
+        }
+
+        if (MessageBox.Show(this,
+            $"Удалить калибровки для разрешения {resolution.Width} × {resolution.Height} во всех строках?",
+            "Удаление столбца", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+        _records.RemoveAll(record => record.Width == resolution.Width && record.Height == resolution.Height);
+        CalibrationResultText.Text = $"Удалены калибровки для {resolution.Width} × {resolution.Height}.";
+        RefreshTable();
+    }
+
+    private void CalibrateButtonEnabled(bool enabled) => CalibrateButton.IsEnabled = enabled;
 
     private void Save_Click(object sender, RoutedEventArgs e) => DialogResult = true;
 }
 
-public sealed record CalibrationTableRow(string Objective, string Resolution, string PixelSizeMicrometers);
+public sealed class CalibrationTableRow(int magnification, Dictionary<string, string> pixelSizes)
+{
+    public int Magnification { get; } = magnification;
+    public string Objective => $"{Magnification}×";
+    public Dictionary<string, string> PixelSizes { get; } = pixelSizes;
+}

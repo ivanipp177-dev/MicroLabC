@@ -106,12 +106,6 @@ public sealed class ZoomImageView : Border
     private bool _isDraggingScaleBar;
     private Point _scaleBarDragAnchor;
     private Point _scaleBarOriginalStart;
-    private bool _isDraggingLineHandle;
-    private bool _isDraggingCircleHandle;
-    private bool _isDraggingEllipseHandle;
-    private Guid? _draggedEllipseId;
-    private Guid? _draggedCircleId;
-    private Guid? _draggedLineId;
     private Point _lastPanPoint;
 
     public ZoomImageView()
@@ -309,7 +303,7 @@ public sealed class ZoomImageView : Border
         {
             _polylineMeasurementTool.ClearConstruction();
         }
-        if (!_lineMeasurementTool.IsConstructing && !_isDraggingLineHandle && !_isDraggingCircleHandle && !_isDraggingEllipseHandle &&
+        if (!_lineMeasurementTool.IsConstructing && !_lineMeasurementTool.IsDraggingHandle && !_circleMeasurementTool.IsDraggingHandle && !_ellipseMeasurementTool.IsDraggingHandle &&
             !_freeContourMeasurementTool.IsDraggingNode && !_rectangleMeasurementTool.IsDraggingHandle && !_polylineMeasurementTool.IsDraggingNode && !_isDraggingScaleBar)
             Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode ||
                 IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
@@ -577,23 +571,17 @@ public sealed class ZoomImageView : Border
     private void SetSource(ImageSource? source)
     {
         if (_isPanning) EndPanning();
-        if (_lineMeasurementTool.IsConstructing || _isDraggingLineHandle || _isDraggingCircleHandle || _isDraggingEllipseHandle ||
+        if (_lineMeasurementTool.IsConstructing || _lineMeasurementTool.IsDraggingHandle || _circleMeasurementTool.IsDraggingHandle || _ellipseMeasurementTool.IsDraggingHandle ||
             _freeContourMeasurementTool.IsDraggingNode || _rectangleMeasurementTool.IsDraggingHandle || _polylineMeasurementTool.IsDraggingNode || _isDraggingScaleBar)
         {
             _lineMeasurementTool.ClearConstruction();
             _lineMeasurementTool.CancelHandleDrag();
-            _isDraggingLineHandle = false;
             _circleMeasurementTool.CancelHandleDrag();
-            _isDraggingCircleHandle = false;
             _ellipseMeasurementTool.CancelHandleDrag();
-            _isDraggingEllipseHandle = false;
             _freeContourMeasurementTool.CancelNodeDrag();
             _rectangleMeasurementTool.CancelHandleDrag();
             _polylineMeasurementTool.CancelNodeDrag();
             _isDraggingScaleBar = false;
-            _draggedLineId = null;
-            _draggedCircleId = null;
-            _draggedEllipseId = null;
             if (IsMouseCaptured) ReleaseMouseCapture();
         }
         _circleMeasurementTool.ClearConstruction();
@@ -913,7 +901,7 @@ public sealed class ZoomImageView : Border
             e.Handled = true;
             return;
         }
-        if (_isDraggingEllipseHandle)
+        if (_ellipseMeasurementTool.IsDraggingHandle)
         {
             UpdateSelectedEllipseHandle(e.GetPosition(this));
             if (Mouse.LeftButton != MouseButtonState.Pressed)
@@ -921,7 +909,7 @@ public sealed class ZoomImageView : Border
             e.Handled = true;
             return;
         }
-        if (_isDraggingCircleHandle)
+        if (_circleMeasurementTool.IsDraggingHandle)
         {
             UpdateSelectedCircleHandle(e.GetPosition(this));
             if (Mouse.LeftButton != MouseButtonState.Pressed)
@@ -929,7 +917,7 @@ public sealed class ZoomImageView : Border
             e.Handled = true;
             return;
         }
-        if (_isDraggingLineHandle)
+        if (_lineMeasurementTool.IsDraggingHandle)
         {
             UpdateSelectedLineHandle(e.GetPosition(this));
             if (Mouse.LeftButton != MouseButtonState.Pressed)
@@ -1013,21 +1001,21 @@ public sealed class ZoomImageView : Border
             e.Handled = true;
             return;
         }
-        if (_isDraggingEllipseHandle)
+        if (_ellipseMeasurementTool.IsDraggingHandle)
         {
             UpdateSelectedEllipseHandle(e.GetPosition(this));
             EndSelectedEllipseHandleDrag();
             e.Handled = true;
             return;
         }
-        if (_isDraggingCircleHandle)
+        if (_circleMeasurementTool.IsDraggingHandle)
         {
             UpdateSelectedCircleHandle(e.GetPosition(this));
             EndSelectedCircleHandleDrag();
             e.Handled = true;
             return;
         }
-        if (_isDraggingLineHandle)
+        if (_lineMeasurementTool.IsDraggingHandle)
         {
             UpdateSelectedLineHandle(e.GetPosition(this));
             EndSelectedLineHandleDrag();
@@ -1142,16 +1130,14 @@ public sealed class ZoomImageView : Border
             Mouse.Capture(null);
             return;
         }
-        _draggedCircleId = selectedId;
-        _circleMeasurementTool.BeginHandleDrag(circle, handleIndex, ViewToImage(viewPoint),
-            _imageWidth, _imageHeight);
-        _isDraggingCircleHandle = true;
+        _circleMeasurementTool.BeginHandleDrag(selectedId, circle, handleIndex,
+            ViewToImage(viewPoint), _imageWidth, _imageHeight);
         Cursor = Cursors.SizeAll;
     }
 
     private void UpdateSelectedCircleHandle(Point viewPoint)
     {
-        if (_draggedCircleId is not { } id) return;
+        if (_circleMeasurementTool.DraggedMeasurementId is not { } id) return;
         var circle = OfType<DomainCircleMeasurement>().FirstOrDefault(item => item.Id == id);
         if (circle is null) return;
         DomainCircleMeasurement updated = _circleMeasurementTool.UpdateHandleDrag(circle,
@@ -1162,8 +1148,6 @@ public sealed class ZoomImageView : Border
     private void EndSelectedCircleHandleDrag()
     {
         _circleMeasurementTool.CancelHandleDrag();
-        _isDraggingCircleHandle = false;
-        _draggedCircleId = null;
         if (IsMouseCaptured) ReleaseMouseCapture();
         Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode || IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
     }
@@ -1342,16 +1326,14 @@ public sealed class ZoomImageView : Border
             Mouse.Capture(null);
             return;
         }
-        _draggedEllipseId = selectedId;
-        _ellipseMeasurementTool.BeginHandleDrag(ellipse, handleIndex, ViewToImage(viewPoint),
-            _imageWidth, _imageHeight);
-        _isDraggingEllipseHandle = true;
+        _ellipseMeasurementTool.BeginHandleDrag(selectedId, ellipse, handleIndex,
+            ViewToImage(viewPoint), _imageWidth, _imageHeight);
         Cursor = Cursors.SizeAll;
     }
 
     private void UpdateSelectedEllipseHandle(Point viewPoint)
     {
-        if (_draggedEllipseId is not { } id) return;
+        if (_ellipseMeasurementTool.DraggedMeasurementId is not { } id) return;
         var ellipse = OfType<DomainEllipseMeasurement>().FirstOrDefault(item => item.Id == id);
         if (ellipse is null) return;
         DomainEllipseMeasurement updated = _ellipseMeasurementTool.UpdateHandleDrag(ellipse,
@@ -1362,8 +1344,6 @@ public sealed class ZoomImageView : Border
     private void EndSelectedEllipseHandleDrag()
     {
         _ellipseMeasurementTool.CancelHandleDrag();
-        _isDraggingEllipseHandle = false;
-        _draggedEllipseId = null;
         if (IsMouseCaptured) ReleaseMouseCapture();
         Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode || IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
     }
@@ -1395,16 +1375,14 @@ public sealed class ZoomImageView : Border
             Mouse.Capture(null);
             return;
         }
-        _draggedLineId = selectedId;
-        _lineMeasurementTool.BeginHandleDrag(line, handleIndex, ViewToImage(viewPoint),
-            _imageWidth, _imageHeight);
-        _isDraggingLineHandle = true;
+        _lineMeasurementTool.BeginHandleDrag(selectedId, line, handleIndex,
+            ViewToImage(viewPoint), _imageWidth, _imageHeight);
         Cursor = Cursors.SizeAll;
     }
 
     private void UpdateSelectedLineHandle(Point viewPoint)
     {
-        if (_draggedLineId is not { } id) return;
+        if (_lineMeasurementTool.DraggedMeasurementId is not { } id) return;
         var line = OfType<DomainLineMeasurement>().FirstOrDefault(item => item.Id == id);
         if (line is null) return;
         DomainLineMeasurement updated = _lineMeasurementTool.UpdateHandleDrag(line,
@@ -1415,8 +1393,6 @@ public sealed class ZoomImageView : Border
     private void EndSelectedLineHandleDrag()
     {
         _lineMeasurementTool.CancelHandleDrag();
-        _isDraggingLineHandle = false;
-        _draggedLineId = null;
         if (IsMouseCaptured) ReleaseMouseCapture();
         Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode || IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
     }
@@ -1445,13 +1421,7 @@ public sealed class ZoomImageView : Border
         _polylineMeasurementTool.CancelNodeDrag();
         _freeContourMeasurementTool.CancelNodeDrag();
         _isPanning = false;
-        _isDraggingLineHandle = false;
-        _isDraggingCircleHandle = false;
-        _isDraggingEllipseHandle = false;
         _isDraggingScaleBar = false;
-        _draggedLineId = null;
-        _draggedCircleId = null;
-        _draggedEllipseId = null;
         Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode || IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
         InvalidateVisual();
     }

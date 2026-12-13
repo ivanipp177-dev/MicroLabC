@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MicroLab.Core;
+using MicroLab.Imaging;
 using WpfPixelFormats = System.Windows.Media.PixelFormats;
 
 namespace MicroLab.Wpf;
@@ -18,7 +19,6 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
     private readonly Dispatcher _dispatcher;
     private ICamera? _camera;
     private WriteableBitmap? _bitmap;
-    private byte[]? _adjustedData;
     private ColorAdjustment _colorAdjustment = ColorAdjustment.Neutral;
     private long _lastColorRenderTick;
     private int _pending;
@@ -41,7 +41,7 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
     {
         if (_colorAdjustment == adjustment) return;
         _colorAdjustment = adjustment;
-        if (_camera?.LatestFrame is not null) Render();
+        if (_camera is not null) Render();
     }
 
     public void Attach(ICamera? camera)
@@ -59,7 +59,7 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(Source));
     }
 
-    private void OnFrame(object? sender, Frame frame)
+    private void OnFrame(object? sender, EventArgs e)
     {
         // если предыдущая отрисовка ещё не выполнена — не ставим новую в очередь
         if (Interlocked.Exchange(ref _pending, 1) == 1) return;
@@ -69,8 +69,9 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
     private void Render()
     {
         Interlocked.Exchange(ref _pending, 0);
-        var f = _camera?.LatestFrame;
-        if (f is null) return;
+        using var lease = _camera?.AcquireLatestFrame();
+        if (lease is null) return;
+        var f = lease.Frame;
         if (!_colorAdjustment.IsNeutral)
         {
             long pixelCount = (long)f.Width * f.Height;
@@ -100,11 +101,10 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
         else
         {
             int dataLength = checked(f.Stride * f.Height);
-            if (_adjustedData is null || _adjustedData.Length != dataLength)
-                _adjustedData = new byte[dataLength];
-            ColorAdjustmentProcessor.Transform(f.Data, _adjustedData, f.Width, f.Height, f.Stride,
+            using var adjustedData = FrameBufferPool.Shared.Rent(dataLength);
+            ColorAdjustmentProcessor.Transform(f.Data, adjustedData.Buffer, f.Width, f.Height, f.Stride,
                 f.Format, _colorAdjustment);
-            _bitmap!.WritePixels(new Int32Rect(0, 0, f.Width, f.Height), _adjustedData, f.Stride, 0);
+            _bitmap!.WritePixels(new Int32Rect(0, 0, f.Width, f.Height), adjustedData.Buffer, f.Stride, 0);
         }
         ShownSequence = f.Sequence;
         if (recreate) OnPropertyChanged(nameof(Source));

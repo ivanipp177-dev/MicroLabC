@@ -11,15 +11,25 @@ internal static class Helpers
         return d;
     }
 
-    public static Frame WaitFrame(ICamera cam, int timeoutMs = 5000)
+    public static FrameLease WaitFrameLease(ICamera cam, int timeoutMs = 5000)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (sw.ElapsedMilliseconds < timeoutMs)
         {
-            if (cam.LatestFrame is { } f) return f;
+            var lease = cam.AcquireLatestFrame();
+            if (lease is not null) return lease;
             Thread.Sleep(10);
         }
         throw new TimeoutException("Нет кадров");
+    }
+
+    public static Frame WaitFrame(ICamera cam, int timeoutMs = 5000)
+    {
+        using var lease = WaitFrameLease(cam, timeoutMs);
+        var f = lease.Frame;
+        return new Frame(f.Width, f.Height, f.Format,
+            f.Data.AsSpan(0, checked(f.Stride * f.Height)).ToArray(), f.Stride,
+            f.Sequence, f.Timestamp);
     }
 
     public static bool WaitUntil(Func<bool> cond, int timeoutMs = 5000)

@@ -22,8 +22,9 @@ public sealed class EllipseMeasurementTool : IMeasurementTool
 
     public string? ConstructionError => _constructionError;
     public bool IsDraggingHandle => _dragHandleIndex is not null;
+    public Guid? DraggedMeasurementId { get; private set; }
 
-    public void BeginHandleDrag(DomainEllipseMeasurement ellipse, int handleIndex,
+    public void BeginHandleDrag(Guid measurementId, DomainEllipseMeasurement ellipse, int handleIndex,
         Point dragAnchorImage, double imageWidth, double imageHeight)
     {
         if (handleIndex is < Axis1PositiveHandle or > CenterHandle)
@@ -34,7 +35,12 @@ public sealed class EllipseMeasurementTool : IMeasurementTool
         _dragOriginalAxis1 = ellipse.SemiAxis1Fraction * imageWidth;
         _dragOriginalAxis2 = ellipse.SemiAxis2Fraction * imageWidth;
         _dragOriginalAngle = ellipse.AngleRadians;
+        DraggedMeasurementId = measurementId;
     }
+
+    public void BeginHandleDrag(DomainEllipseMeasurement ellipse, int handleIndex,
+        Point dragAnchorImage, double imageWidth, double imageHeight) =>
+        BeginHandleDrag(ellipse.Id, ellipse, handleIndex, dragAnchorImage, imageWidth, imageHeight);
 
     public DomainEllipseMeasurement UpdateHandleDrag(DomainEllipseMeasurement ellipse,
         Point movingImage, double imageWidth, double imageHeight, double micrometersPerPixel)
@@ -53,6 +59,7 @@ public sealed class EllipseMeasurementTool : IMeasurementTool
         _dragOriginalAxis1 = 0;
         _dragOriginalAxis2 = 0;
         _dragOriginalAngle = 0;
+        DraggedMeasurementId = null;
     }
 
     public void ClearConstruction()

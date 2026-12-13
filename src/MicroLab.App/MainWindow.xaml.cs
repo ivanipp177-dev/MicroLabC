@@ -75,6 +75,13 @@ public partial class MainWindow : Window
             RunFileAction(() => _vm.ApplyCameraSettings(dialog.Settings));
     }
 
+    private void OpticalSystemSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpticalSystemSettingsWindow(_vm, _vm.CreateOpticalSystemSettingsDraft()) { Owner = this };
+        if (dialog.ShowDialog() == true)
+            RunFileAction(() => _vm.ApplyOpticalSystemSettings(dialog.Settings));
+    }
+
     private void FilesSettings_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new FilesSettingsWindow(_vm.CreateFilesSettingsDraft()) { Owner = this };
@@ -103,14 +110,33 @@ public partial class MainWindow : Window
         RunFileAction(() => _vm.OpenImage(dlg.FileName));
     }
 
-    private void Save_Click(object sender, RoutedEventArgs e)
+    private void Save_Click(object sender, RoutedEventArgs e) =>
+        RunFileAction(() => _vm.SaveSelected());
+
+    private void ExportMeasurementResults_Click(object sender, RoutedEventArgs e)
     {
-        if (_vm.HasMeasurementOverlay)
+        if (_vm.MeasurementResultRows.Count == 0)
         {
-            SaveAs_Click(sender, e);
+            MessageBox.Show(this, "На выбранной вкладке пока нет измерений.", "Экспорт результатов",
+                MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        RunFileAction(() => _vm.SaveSelected());
+
+        string baseName = _vm.SelectedWorkspaceTab is SnapshotTab snapshot
+            ? Path.GetFileNameWithoutExtension(snapshot.Path)
+            : "measurements";
+        var dialog = new SaveFileDialog
+        {
+            InitialDirectory = ExistingDirectory(_vm.WorkingDirectory),
+            Title = "Сохранить результаты измерений",
+            Filter = "CSV (*.csv)|*.csv",
+            DefaultExt = ".csv",
+            AddExtension = true,
+            FileName = baseName + "_measurements.csv",
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog(this) == true)
+            RunFileAction(() => _vm.SaveMeasurementResultsCsv(dialog.FileName));
     }
 
     private void SaveAs_Click(object sender, RoutedEventArgs e)
@@ -118,27 +144,12 @@ public partial class MainWindow : Window
         string fileName = _vm.SelectedWorkspaceTab is SnapshotTab snapshot
             ? Path.GetFileNameWithoutExtension(snapshot.Path)
             : $"{_vm.SnapshotPrefix}_{DateTime.Now:yyyyMMdd_HHmmss_fff}";
-        var dlg = new SaveFileDialog
+        var dlg = new SaveImageWindow(_vm.WorkingDirectory, fileName, _vm.SnapshotFormatFilterIndex)
         {
-            InitialDirectory = ExistingDirectory(_vm.WorkingDirectory),
-            Title = "Сохранить изображение как",
-            Filter = "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg|BMP (*.bmp)|*.bmp|TIFF (*.tiff)|*.tiff",
-            FilterIndex = _vm.SnapshotFormatFilterIndex,
-            DefaultExt = _vm.SnapshotExtension,
-            AddExtension = false,
-            FileName = fileName,
-            OverwritePrompt = true,
+            Owner = this,
         };
-        if (dlg.ShowDialog(this) != true) return;
-        string extension = dlg.FilterIndex switch
-        {
-            2 => ".jpg",
-            3 => ".bmp",
-            4 => ".tiff",
-            _ => ".png",
-        };
-        string targetPath = Path.ChangeExtension(dlg.FileName, extension);
-        RunFileAction(() => _vm.SaveSelected(targetPath));
+        if (dlg.ShowDialog() != true) return;
+        RunFileAction(() => _vm.SaveSelected(dlg.TargetPath, dlg.OverlayGraphics));
     }
 
     private static string ExistingDirectory(string path) =>
@@ -149,7 +160,8 @@ public partial class MainWindow : Window
     private void Calibration_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new CalibrationWindow(_vm.GetCalibrationImage(), _vm.GetCalibrationRecords(),
-            _vm.CurrentObjectiveMagnification) { Owner = this };
+            _vm.CurrentObjectiveMagnification, _vm.Objectives,
+            _vm.SelectedCamera?.Resolutions ?? Array.Empty<MicroLab.Core.Resolution>()) { Owner = this };
         if (dialog.ShowDialog() == true)
             RunFileAction(() =>
             {

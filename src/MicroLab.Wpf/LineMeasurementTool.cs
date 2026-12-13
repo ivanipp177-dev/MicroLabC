@@ -23,6 +23,7 @@ public sealed class LineMeasurementTool : IMeasurementTool
 
     public bool IsConstructing { get; private set; }
     public bool IsDraggingHandle => _dragHandleIndex is not null;
+    public Guid? DraggedMeasurementId { get; private set; }
 
     public void BeginConstruction(Point imagePoint)
     {
@@ -82,8 +83,8 @@ public sealed class LineMeasurementTool : IMeasurementTool
             pixelLength * micrometersPerPixel);
     }
 
-    public void BeginHandleDrag(DomainLineMeasurement line, int handleIndex, Point dragAnchorImage,
-        double imageWidth, double imageHeight)
+    public void BeginHandleDrag(Guid measurementId, DomainLineMeasurement line, int handleIndex,
+        Point dragAnchorImage, double imageWidth, double imageHeight)
     {
         if (handleIndex is < StartHandle or > CenterHandle)
             throw new ArgumentOutOfRangeException(nameof(handleIndex));
@@ -91,7 +92,12 @@ public sealed class LineMeasurementTool : IMeasurementTool
         _dragAnchorImage = dragAnchorImage;
         _dragOriginalStartImage = new Point(line.StartX * imageWidth, line.StartY * imageHeight);
         _dragOriginalEndImage = new Point(line.EndX * imageWidth, line.EndY * imageHeight);
+        DraggedMeasurementId = measurementId;
     }
+
+    public void BeginHandleDrag(DomainLineMeasurement line, int handleIndex, Point dragAnchorImage,
+        double imageWidth, double imageHeight) =>
+        BeginHandleDrag(line.Id, line, handleIndex, dragAnchorImage, imageWidth, imageHeight);
 
     public DomainLineMeasurement UpdateHandleDrag(DomainLineMeasurement line, Point movingImage,
         double imageWidth, double imageHeight, double micrometersPerPixel)
@@ -128,6 +134,7 @@ public sealed class LineMeasurementTool : IMeasurementTool
         _dragAnchorImage = default;
         _dragOriginalStartImage = default;
         _dragOriginalEndImage = default;
+        DraggedMeasurementId = null;
     }
 
     /// <summary>Совместимый stateless API для вызывающего кода предыдущей версии.</summary>

@@ -56,6 +56,30 @@ public class SimulatedCameraTests
     }
 
     [Fact]
+    public void HeldLeaseRemainsStableWhileCameraPublishesNewFrames()
+    {
+        var provider = new SimulatedCameraProvider(new SimulatedCameraOptions
+        {
+            Fps = 60,
+            Resolutions = [(320, 240)],
+        });
+        using var camera = (SimulatedCamera)provider.Open(provider.Enumerate()[0]);
+        camera.Start(camera.Info.Resolutions[0]);
+        using var held = Helpers.WaitFrameLease(camera);
+        var frame = held.Frame;
+        long sequence = frame.Sequence;
+        byte[] pixels = frame.Data;
+        byte sample = pixels[0];
+
+        Assert.True(Helpers.WaitUntil(() =>
+        {
+            using var latest = camera.AcquireLatestFrame();
+            return latest is not null && latest.Frame.Sequence > sequence;
+        }));
+        Assert.Equal(sample, frame.Data[0]);
+    }
+
+    [Fact]
     public void FaultIsReportedAndStopsCamera()
     {
         var p = new SimulatedCameraProvider();

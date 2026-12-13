@@ -14,6 +14,7 @@
     <ProjectReference Include="..\..\src\MicroLab.Capture\MicroLab.Capture.csproj" />
     <ProjectReference Include="..\..\src\MicroLab.Recording\MicroLab.Recording.csproj" />
     <ProjectReference Include="..\..\src\MicroLab.Camera.Simulated\MicroLab.Camera.Simulated.csproj" />
+    <ProjectReference Include="..\..\src\MicroLab.Imaging\MicroLab.Imaging.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

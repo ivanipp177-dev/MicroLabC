@@ -132,10 +132,12 @@ public sealed class CaptureSession : IDisposable
     {
         var cam = Camera ?? throw new InvalidOperationException("Камера не открыта.");
         if (IsRecording) return _recorder!;
-        var frame = cam.LatestFrame ?? throw new InvalidOperationException("Камера ещё не прислала ни одного кадра.");
+        using var initialLease = cam.AcquireLatestFrame()
+            ?? throw new InvalidOperationException("Камера ещё не прислала ни одного кадра.");
+        var frame = initialLease.Frame;
         string path = Path.Combine(Settings.OutputDirectory, $"video_{DateTime.Now:yyyyMMdd_HHmmss}{Settings.Codec.Extension()}");
         var options = new VideoRecordingOptions(path, frame.Width, frame.Height, frame.Format, EffectiveRecordFps(), Settings.Codec);
-        _recorder = VideoRecorder.Start(options, () => cam.LatestFrame);
+        _recorder = VideoRecorder.Start(options, cam.AcquireLatestFrame);
         return _recorder;
     }
 
@@ -149,7 +151,8 @@ public sealed class CaptureSession : IDisposable
     /// <summary>Сохранить текущий кадр в PNG. Возвращает путь к файлу.</summary>
     public string Snapshot()
     {
-        var frame = CapturePhotoFrame();
+        using var lease = CapturePhotoFrame();
+        var frame = lease.Frame;
         string prefix = SanitizeFileName(Settings.SnapshotPrefix);
         if (string.IsNullOrWhiteSpace(prefix)) prefix = "snap";
         string directory = string.IsNullOrWhiteSpace(Settings.SnapshotDirectory)
@@ -161,11 +164,10 @@ public sealed class CaptureSession : IDisposable
     }
 
     /// <summary>Получить кадр в разрешении для фото и затем вернуть камеру в режим видео.</summary>
-    public Frame CapturePhotoFrame()
+    public FrameLease CapturePhotoFrame()
     {
         var cam = Camera ?? throw new InvalidOperationException("Камера не открыта.");
         var previousResolution = cam.CurrentResolution;
-        var frame = cam.LatestFrame ?? throw new InvalidOperationException("Нет кадра для снимка.");
         Resolution? photoResolution = null;
         if (Settings.PhotoResolution is { } preferred)
             photoResolution = cam.Info.Resolutions.FirstOrDefault(r => r.Index == preferred.Index &&
@@ -176,29 +178,54 @@ public sealed class CaptureSession : IDisposable
         if (changedResolution && IsRecording)
             throw new InvalidOperationException("Остановите запись, чтобы камера могла переключиться на разрешение для фото.");
 
+        FrameLease? lease = cam.AcquireLatestFrame() ?? throw new InvalidOperationException("Нет кадра для снимка.");
         try
         {
             if (changedResolution && targetResolution is { } photo)
             {
+                lease.Dispose();
+                lease = null;
                 cam.Start(photo);
                 var deadline = DateTime.UtcNow.AddSeconds(3);
-                do
+                while (DateTime.UtcNow < deadline)
                 {
                     Thread.Sleep(20);
-                    frame = cam.LatestFrame ?? frame;
+                    var next = cam.AcquireLatestFrame();
+                    if (next is null) continue;
+                    if (next.Frame.Width == photo.Width && next.Frame.Height == photo.Height)
+                    {
+                        lease = next;
+                        break;
+                    }
+                    next.Dispose();
                 }
-                while ((frame.Width != photo.Width || frame.Height != photo.Height) && DateTime.UtcNow < deadline);
-                if (frame.Width != photo.Width || frame.Height != photo.Height)
+                if (lease is null)
                     throw new InvalidOperationException("Не удалось получить кадр в выбранном разрешении для фото.");
             }
 
-            return cam.LatestFrame ?? frame;
+            if (lease is null)
+                throw new InvalidOperationException("Нет кадра для снимка.");
         }
-        finally
+        catch
         {
-            if (changedResolution && previousResolution is { } restore)
-                cam.Start(restore);
+            lease?.Dispose();
+            if (changedResolution && previousResolution is { } restoreAfterFailure)
+            {
+                try { cam.Start(restoreAfterFailure); } catch { /* preserve the original failure */ }
+            }
+            throw;
         }
+
+        if (changedResolution && previousResolution is { } restore)
+        {
+            try { cam.Start(restore); }
+            catch
+            {
+                lease?.Dispose();
+                throw;
+            }
+        }
+        return lease ?? throw new InvalidOperationException("Нет кадра для снимка.");
     }
 
     private static string SanitizeFileName(string value)

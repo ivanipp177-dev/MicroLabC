@@ -60,7 +60,8 @@ public class CaptureSessionTests
         Helpers.WaitFrame(camera);
         var videoResolution = camera.CurrentResolution;
 
-        var photo = session.CapturePhotoFrame();
+        using var photoLease = session.CapturePhotoFrame();
+        var photo = photoLease.Frame;
 
         Assert.Equal(1280, photo.Width);
         Assert.Equal(videoResolution, camera.CurrentResolution);
@@ -86,7 +87,11 @@ public class CaptureSessionTests
         double probed = VideoRecorderTests.ProbeDuration(r.Path);
         if (probed > 0) Assert.InRange(probed, 1.6, 2.7);
         s.ChangeResolution(s.Resolutions[^1]);
-        Assert.True(Helpers.WaitUntil(() => cam.LatestFrame?.Width == 3840));
+        Assert.True(Helpers.WaitUntil(() =>
+        {
+            using var lease = cam.AcquireLatestFrame();
+            return lease?.Frame.Width == 3840;
+        }));
     }
 
     [FfmpegFact]

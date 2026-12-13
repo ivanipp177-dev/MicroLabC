@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using MicroLab.Core;
+using MicroLab.Imaging;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MicroLab.Camera.Simulated;
@@ -51,12 +52,21 @@ public sealed class SimulatedCamera : ICamera, ICameraImageControls
     public CameraInfo Info { get; }
     public Resolution? CurrentResolution { get; private set; }
     public bool IsRunning => _run;
-    public Frame? LatestFrame => Volatile.Read(ref _latest);
+    public FrameLease? AcquireLatestFrame()
+    {
+        while (true)
+        {
+            Frame? frame = Volatile.Read(ref _latest);
+            if (frame is null) return null;
+            try { return frame.AcquireLease(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
     public double MeasuredFps => _meter.Fps;
     public long TotalFrames => Interlocked.Read(ref _total);
     public ICameraImageControls? Controls => this;
 
-    public event EventHandler<Frame>? FrameArrived;
+    public event EventHandler? FrameArrived;
     public event EventHandler<CameraFault>? Faulted;
     public event EventHandler? ExposureChanged;
 
@@ -66,7 +76,7 @@ public sealed class SimulatedCamera : ICamera, ICameraImageControls
         CurrentResolution = resolution;
         _pattern = BuildPattern(resolution.Width + 256, resolution.Height);
         _meter.Reset();
-        Volatile.Write(ref _latest, null);
+        Interlocked.Exchange(ref _latest, null)?.Dispose();
         _run = true;
         _thread = new Thread(Loop) { IsBackground = true, Name = "SimulatedCamera" };
         _thread.Start();
@@ -77,6 +87,7 @@ public sealed class SimulatedCamera : ICamera, ICameraImageControls
         _run = false;
         if (_thread is { } t && t != Thread.CurrentThread) t.Join();
         _thread = null;
+        Interlocked.Exchange(ref _latest, null)?.Dispose();
     }
 
     public void Dispose() => Stop();
@@ -85,6 +96,7 @@ public sealed class SimulatedCamera : ICamera, ICameraImageControls
     public void SimulateFault(CameraFaultKind kind = CameraFaultKind.Disconnected)
     {
         _run = false;
+        Interlocked.Exchange(ref _latest, null)?.Dispose();
         Faulted?.Invoke(this, new CameraFault(kind, "Имитация сбоя камеры"));
     }
 
@@ -116,22 +128,33 @@ public sealed class SimulatedCamera : ICamera, ICameraImageControls
         while (_run)
         {
             int shift = (int)(seq * 4 % 256);
-            var data = GC.AllocateUninitializedArray<byte>(dstStride * h);
-            for (int y = 0; y < h; y++)
-                Buffer.BlockCopy(_pattern, y * srcStride + shift * 4, data, y * dstStride, dstStride);
-            ApplyBrightness(data);
-            var frame = new Frame(w, h, PixelFormat.Bgr32, data, dstStride, seq, DateTimeOffset.Now);
-            Volatile.Write(ref _latest, frame);
-            Interlocked.Increment(ref _total);
-            _meter.Tick();
-            FrameArrived?.Invoke(this, frame);
+            var buffer = CameraFramePool.Shared.TryRent(checked(dstStride * h));
+            if (buffer is not null)
+            {
+                try
+                {
+                    byte[] data = buffer.Buffer;
+                    for (int y = 0; y < h; y++)
+                        Buffer.BlockCopy(_pattern, y * srcStride + shift * 4, data, y * dstStride, dstStride);
+                    ApplyBrightness(data, checked(dstStride * h));
+                    if (!_run) continue;
+                    var frame = new Frame(w, h, PixelFormat.Bgr32, data, dstStride, seq, DateTimeOffset.Now, buffer);
+                    buffer = null;
+                    Frame? previous = Interlocked.Exchange(ref _latest, frame);
+                    Interlocked.Increment(ref _total);
+                    _meter.Tick();
+                    try { FrameArrived?.Invoke(this, EventArgs.Empty); }
+                    finally { previous?.Dispose(); }
+                }
+                finally { buffer?.Dispose(); }
+            }
             seq++;
             var next = TimeSpan.FromSeconds(seq / _fps) - sw.Elapsed;
             if (next > TimeSpan.Zero) Thread.Sleep(next);
         }
     }
 
-    private void ApplyBrightness(byte[] data)
+    private void ApplyBrightness(byte[] data, int length)
     {
         // Только при ручной экспозиции; 10 мс и 100 % = исходная яркость
         if (AutoExposure) return;
@@ -139,7 +162,7 @@ public sealed class SimulatedCamera : ICamera, ICameraImageControls
         if (Math.Abs(k - 1) < 0.01) return;
         Span<byte> lut = stackalloc byte[256];
         for (int i = 0; i < 256; i++) lut[i] = (byte)Math.Clamp(i * k, 0, 255);
-        for (int i = 0; i < data.Length; i += 4)
+        for (int i = 0; i < length; i += 4)
         {
             data[i] = lut[data[i]];
             data[i + 1] = lut[data[i + 1]];

@@ -21,7 +21,7 @@ public sealed record RecordingResult(string Path, TimeSpan Duration, long Frames
 /// </summary>
 public sealed class VideoRecorder : IDisposable
 {
-    private readonly Func<Frame?> _source;
+    private readonly Func<FrameLease?> _source;
     private readonly Process _ffmpeg;
     private readonly Thread _thread;
     private readonly Task<string> _stderr;
@@ -30,7 +30,7 @@ public sealed class VideoRecorder : IDisposable
     private long _repeated;
     private string? _error;
 
-    private VideoRecorder(VideoRecordingOptions options, Func<Frame?> source, Process ffmpeg)
+    private VideoRecorder(VideoRecordingOptions options, Func<FrameLease?> source, Process ffmpeg)
     {
         Options = options;
         _source = source;
@@ -48,7 +48,7 @@ public sealed class VideoRecorder : IDisposable
     public bool IsRunning => _thread.IsAlive;
 
     /// <summary>Начать запись. <paramref name="source"/> возвращает последний кадр камеры.</summary>
-    public static VideoRecorder Start(VideoRecordingOptions options, Func<Frame?> source)
+    public static VideoRecorder Start(VideoRecordingOptions options, Func<FrameLease?> source)
     {
         if (options.Fps <= 0) throw new ArgumentOutOfRangeException(nameof(options), "Fps должен быть > 0.");
         string ffmpeg = Ffmpeg.Path ?? throw new InvalidOperationException(
@@ -95,26 +95,26 @@ public sealed class VideoRecorder : IDisposable
         var period = 1.0 / o.Fps;
         var sw = Stopwatch.StartNew();
         long lastSeq = -1;
-        Frame? lastFrame = null;
         var stdin = _ffmpeg.StandardInput.BaseStream;
         try
         {
             while (!_stop)
             {
-                var f = _source();
-                bool fits = f is not null && f.Width == o.Width && f.Height == o.Height && f.Format == o.Format;
-                if (fits && ReferenceEquals(f, lastFrame) && _frames > 0) Interlocked.Increment(ref _repeated);
-                else if (fits && f!.Sequence == lastSeq && _frames > 0) Interlocked.Increment(ref _repeated);
-                if (fits)
+                using (var lease = _source())
                 {
-                    lastFrame = f;
-                    lastSeq = f!.Sequence;
-                    if (f.Stride == packed) stdin.Write(f.Data, 0, packed * o.Height);
-                    else for (int y = 0; y < o.Height; y++) stdin.Write(f.Data, y * f.Stride, packed);
-                }
-                else
-                {
-                    stdin.Write(blank);
+                    Frame? f = lease?.Frame;
+                    bool fits = f is not null && f.Width == o.Width && f.Height == o.Height && f.Format == o.Format;
+                    if (fits && f!.Sequence == lastSeq && _frames > 0) Interlocked.Increment(ref _repeated);
+                    if (fits)
+                    {
+                        lastSeq = f!.Sequence;
+                        if (f.Stride == packed) stdin.Write(f.Data, 0, packed * o.Height);
+                        else for (int y = 0; y < o.Height; y++) stdin.Write(f.Data, y * f.Stride, packed);
+                    }
+                    else
+                    {
+                        stdin.Write(blank);
+                    }
                 }
                 long n = Interlocked.Increment(ref _frames);
                 // ждём следующий кадр по «часам», без накопления ошибки

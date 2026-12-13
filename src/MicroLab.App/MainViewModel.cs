@@ -1,6 +1,9 @@
 using System.IO;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -9,6 +12,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MicroLab.Capture;
 using MicroLab.Core;
+using MicroLab.Imaging;
 using MicroLab.Recording;
 using MicroLab.Wpf;
 
@@ -20,18 +24,23 @@ public sealed record CodecItem(VideoCodec Codec, string Name)
     public override string ToString() => Name;
 }
 
+public sealed record MeasurementResultRow(string Figure, string Values, string Details);
+
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly CaptureSession _session;
     private readonly DispatcherTimer _timer;
     private readonly AppPreferences _preferences;
     private WorkspaceTab? _trackedViewportTab;
+    private WorkspaceTab? _resultsTab;
     private bool _syncing;
 
     public MainViewModel(CaptureSession session)
     {
         _session = session;
         _preferences = AppPreferences.Load();
+        foreach (ObjectiveProfile objective in _preferences.Objectives)
+            Objectives.Add(objective.Clone());
         _currentObjectiveMagnification = _preferences.CurrentObjectiveMagnification;
         _session.Settings.SnapshotDirectory = _preferences.SessionDirectory;
         _session.Settings.SnapshotPrefix = _preferences.SnapshotPrefix;
@@ -47,7 +56,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         WorkspaceTabs = [new LivePreviewTab()];
         _selectedWorkspaceTab = WorkspaceTabs[0];
         _trackedViewportTab = WorkspaceTabs[0];
+        _resultsTab = WorkspaceTabs[0];
+        _resultsTab.Measurements.CollectionChanged += OnMeasurementResultsCollectionChanged;
         WorkspaceTabs[0].PropertyChanged += OnTrackedViewportTabPropertyChanged;
+        RefreshMeasurementResultRows();
         Codecs = [.. Enum.GetValues<VideoCodec>().Select(c => new CodecItem(c, c.DisplayName()))];
         _selectedCodec = Codecs.First(c => c.Codec == session.Settings.Codec);
         _outputDirectory = session.Settings.OutputDirectory;
@@ -62,6 +74,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<WorkspaceTab> WorkspaceTabs { get; } = [];
     public ObservableCollection<CameraInfo> Cameras { get; } = [];
     public ObservableCollection<Resolution> Resolutions { get; } = [];
+    public ObservableCollection<ObjectiveProfile> Objectives { get; } = [];
+    public ObservableCollection<MeasurementResultRow> MeasurementResultRows { get; } = [];
+    public bool HasMeasurementResults => MeasurementResultRows.Count > 0;
     public IReadOnlyList<CodecItem> Codecs { get; }
 
     [ObservableProperty] private CameraInfo? _selectedCamera;
@@ -74,6 +89,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isFreeContourMeasurementMode;
     [ObservableProperty] private bool _isRectangleMeasurementMode;
     [ObservableProperty] private bool _isPolylineMeasurementMode;
+    [ObservableProperty] private bool _isResultsPanelOpen = true;
     [ObservableProperty] private CodecItem _selectedCodec;
     [ObservableProperty] private string _outputDirectory;
     [ObservableProperty] private string _fpsText = "0";
@@ -130,6 +146,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         get
         {
             if (GetMeasurementImageSize() is not { } size) return 0;
+            if (SelectedWorkspaceTab is SnapshotTab snapshot &&
+                snapshot.Metadata is { MicrometersPerPixel: { } savedScale } &&
+                double.IsFinite(savedScale) && savedScale > 0)
+                return savedScale;
             return FindMicrometersPerPixel(CurrentObjectiveMagnification, size.Width, size.Height) ?? 0;
         }
     }
@@ -145,9 +165,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (SelectedWorkspaceTab is SnapshotTab snapshot)
             return (snapshot.Image.PixelWidth, snapshot.Image.PixelHeight);
-        if (_session.Camera?.LatestFrame is { } frame)
-            return (frame.Width, frame.Height);
-        return null;
+        using var lease = _session.Camera?.AcquireLatestFrame();
+        return lease is null ? null : (lease.Frame.Width, lease.Frame.Height);
     }
 
     private double? FindMicrometersPerPixel(int objective, int width, int height)
@@ -341,6 +360,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedWorkspaceTabChanged(WorkspaceTab? value)
     {
+        if (_resultsTab is not null)
+            _resultsTab.Measurements.CollectionChanged -= OnMeasurementResultsCollectionChanged;
+        _resultsTab = value;
+        if (_resultsTab is not null)
+            _resultsTab.Measurements.CollectionChanged += OnMeasurementResultsCollectionChanged;
+        RefreshMeasurementResultRows();
+
         if (_trackedViewportTab is not null)
             _trackedViewportTab.PropertyChanged -= OnTrackedViewportTabPropertyChanged;
         _trackedViewportTab = value;
@@ -351,9 +377,152 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SelectedImageInfo));
         OnPropertyChanged(nameof(MiniPreviewSource));
         OnPropertyChanged(nameof(MiniViewportRect));
+        OnPropertyChanged(nameof(ScaleBarLengthMicrometers));
         NotifyCalibrationState();
         RefreshSelectedSnapshotColorAdjustment();
     }
+
+    private void OnMeasurementResultsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+        RefreshMeasurementResultRows();
+
+    private void RefreshMeasurementResultRows()
+    {
+        MeasurementResultRows.Clear();
+        if (SelectedWorkspaceTab is not { } tab)
+        {
+            OnPropertyChanged(nameof(HasMeasurementResults));
+            return;
+        }
+
+        var indices = new Dictionary<Type, int>();
+        foreach (IMeasurementFigure figure in tab.Measurements)
+        {
+            int index = indices.TryGetValue(figure.GetType(), out int previous) ? previous + 1 : 1;
+            indices[figure.GetType()] = index;
+            MeasurementResultRow? row = figure switch
+            {
+                LineMeasurement line => new($"Линия {index}",
+                    $"{FormatLength(line.DistanceMicrometers)} мкм",
+                    $"Наклон: {FormatAngle(GetLineAngleRadians(line))}°"),
+                CircleMeasurement circle => new($"Окружность {index}",
+                    $"R = {FormatLength(circle.RadiusMicrometers)} мкм",
+                    $"Площадь: {FormatArea(Math.PI * circle.RadiusMicrometers * circle.RadiusMicrometers)} мкм²\n" +
+                    $"Периметр: {FormatLength(2 * Math.PI * circle.RadiusMicrometers)} мкм"),
+                EllipseMeasurement ellipse => new($"Эллипс {index}",
+                    $"{FormatLength(2 * ellipse.SemiAxis1Micrometers)} × {FormatLength(2 * ellipse.SemiAxis2Micrometers)} мкм",
+                    $"Угол: {FormatAngle(ellipse.AngleRadians)}°\n" +
+                    $"Площадь: {FormatArea(Math.PI * ellipse.SemiAxis1Micrometers * ellipse.SemiAxis2Micrometers)} мкм²\n" +
+                    $"Периметр: {FormatLength(EllipsePerimeter(ellipse.SemiAxis1Micrometers, ellipse.SemiAxis2Micrometers))} мкм"),
+                FreeContourMeasurement contour => new($"Контур {index}",
+                    $"Площадь: {FormatArea(contour.AreaMicrometersSquared)} мкм²",
+                    $"Периметр: {FormatContourPerimeter(contour)} мкм"),
+                RectangleMeasurement rectangle => new($"Прямоугольник {index}",
+                    $"{FormatLength(rectangle.WidthMicrometers)} × {FormatLength(rectangle.HeightMicrometers)} мкм",
+                    $"Наклон: {FormatAngle(rectangle.AngleRadians)}°\n" +
+                    $"Площадь: {FormatArea(rectangle.WidthMicrometers * rectangle.HeightMicrometers)} мкм²\n" +
+                    $"Периметр: {FormatLength(2 * (rectangle.WidthMicrometers + rectangle.HeightMicrometers))} мкм"),
+                PolylineMeasurement polyline => new($"Ломаная {index}",
+                    $"{FormatLength(polyline.LengthMicrometers)} мкм", ""),
+                _ => null,
+            };
+            if (row is not null) MeasurementResultRows.Add(row);
+        }
+        OnPropertyChanged(nameof(HasMeasurementResults));
+    }
+
+    private double GetLineAngleRadians(LineMeasurement line)
+    {
+        double dx = line.EndX - line.StartX;
+        double dy = line.EndY - line.StartY;
+        if (GetMeasurementImageSize() is { } size)
+        {
+            dx *= size.Width;
+            dy *= size.Height;
+        }
+        return Math.Atan2(dy, dx);
+    }
+
+    private string FormatContourPerimeter(FreeContourMeasurement contour)
+    {
+        if (contour.Vertices.Length < 3 || GetMeasurementImageSize() is not { } size ||
+            !double.IsFinite(CurrentMicrometersPerPixel) || CurrentMicrometersPerPixel <= 0)
+            return "—";
+        double perimeterPixels = 0;
+        for (int i = 0; i < contour.Vertices.Length; i++)
+        {
+            var a = contour.Vertices[i];
+            var b = contour.Vertices[(i + 1) % contour.Vertices.Length];
+            double dx = (b.X - a.X) * size.Width;
+            double dy = (b.Y - a.Y) * size.Height;
+            perimeterPixels += Math.Sqrt(dx * dx + dy * dy);
+        }
+        return FormatLength(perimeterPixels * CurrentMicrometersPerPixel);
+    }
+
+    private static double EllipsePerimeter(double semiAxis1, double semiAxis2)
+    {
+        double sum = semiAxis1 + semiAxis2;
+        if (!double.IsFinite(semiAxis1) || !double.IsFinite(semiAxis2) || semiAxis1 <= 0 || semiAxis2 <= 0 || sum <= 0)
+            return 0;
+        double difference = semiAxis1 - semiAxis2;
+        double h = difference * difference / (sum * sum);
+        return Math.PI * sum * (1 + 3 * h / (10 + Math.Sqrt(4 - 3 * h)));
+    }
+
+    private string FormatLength(double value) => FormatMeasurementValue(value);
+    private string FormatArea(double value) => FormatMeasurementValue(value);
+    private string FormatAngle(double radians)
+    {
+        double degrees = radians * 180 / Math.PI % 180;
+        if (degrees < 0) degrees += 180;
+        return FormatMeasurementValue(degrees);
+    }
+
+    private string FormatMeasurementValue(double value)
+    {
+        if (!double.IsFinite(value) || value <= 0) return "0";
+        int digits = Math.Clamp(_preferences.MeasurementSignificantDigits, 2, 4);
+        int exponent = (int)Math.Floor(Math.Log10(value));
+        int decimalPlaces = digits - 1 - exponent;
+        if (decimalPlaces < 0)
+        {
+            double unit = Math.Pow(10, -decimalPlaces);
+            return (Math.Round(value / unit, MidpointRounding.AwayFromZero) * unit)
+                .ToString("0", CultureInfo.CurrentCulture);
+        }
+        decimalPlaces = Math.Clamp(decimalPlaces, 0, 15);
+        double rounded = Math.Round(value, decimalPlaces, MidpointRounding.AwayFromZero);
+        if (rounded >= Math.Pow(10, exponent + 1))
+        {
+            exponent++;
+            decimalPlaces = digits - 1 - exponent;
+            if (decimalPlaces < 0)
+            {
+                double unit = Math.Pow(10, -decimalPlaces);
+                return (Math.Round(value / unit, MidpointRounding.AwayFromZero) * unit)
+                    .ToString("0", CultureInfo.CurrentCulture);
+            }
+            decimalPlaces = Math.Clamp(decimalPlaces, 0, 15);
+            rounded = Math.Round(value, decimalPlaces, MidpointRounding.AwayFromZero);
+        }
+        string format = decimalPlaces == 0 ? "0" : "0." + new string('0', decimalPlaces);
+        return rounded.ToString(format, CultureInfo.CurrentCulture);
+    }
+
+    public void SaveMeasurementResultsCsv(string path)
+    {
+        if (MeasurementResultRows.Count == 0)
+            throw new InvalidOperationException("Нет измерений для экспорта.");
+        var csv = new StringBuilder("Фигура;Значение;Дополнительно\r\n");
+        foreach (MeasurementResultRow row in MeasurementResultRows)
+            csv.Append(CsvField(row.Figure)).Append(';')
+                .Append(CsvField(row.Values)).Append(';')
+                .Append(CsvField(row.Details)).Append("\r\n");
+        File.WriteAllText(Path.GetFullPath(path), csv.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+    }
+
+    private static string CsvField(string value) =>
+        "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 
     private void OnTrackedViewportTabPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
@@ -611,31 +780,65 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void OpenImage(string path)
     {
-        var image = LoadImage(path);
-        var tab = new SnapshotTab(path, image);
+        string fullPath = Path.GetFullPath(path);
+        SnapshotTab? alreadyOpen = WorkspaceTabs.OfType<SnapshotTab>()
+            .FirstOrDefault(tab => string.Equals(Path.GetFullPath(tab.Path), fullPath, StringComparison.OrdinalIgnoreCase));
+        if (alreadyOpen is not null)
+        {
+            SelectedWorkspaceTab = alreadyOpen;
+            Status = "Файл уже открыт: " + Path.GetFileName(fullPath);
+            return;
+        }
+
+        ImageDocumentMetadata? metadata = ImageSidecarStore.Load(fullPath);
+        string imageSourcePath = ResolveCleanImagePath(fullPath, metadata) ?? fullPath;
+        if (metadata?.GraphicsFlattened == true && imageSourcePath == fullPath)
+            Warning = "Не найден исходный снимок для этого файла с наложенной графикой; отображается сохранённая копия.";
+        var image = LoadImage(imageSourcePath);
+        if (metadata is not null)
+        {
+            if (metadata.ImageWidth <= 0) metadata.ImageWidth = image.PixelWidth;
+            if (metadata.ImageHeight <= 0) metadata.ImageHeight = image.PixelHeight;
+        }
+        var tab = new SnapshotTab(fullPath, image, metadata);
         tab.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SnapshotTab.ZoomFactor) && ReferenceEquals(SelectedWorkspaceTab, tab))
                 OnPropertyChanged(nameof(SelectedImageInfo));
         };
+        if (metadata is { ObjectiveMagnification: > 0 } &&
+            Objectives.Any(item => item.Magnification == metadata.ObjectiveMagnification))
+            CurrentObjectiveMagnification = metadata.ObjectiveMagnification;
+        if (metadata is not null)
+        {
+            foreach (var figure in metadata.Measurements)
+                tab.Measurements.Add(figure);
+            if (metadata.ScaleBar is { } scaleBar)
+            {
+                tab.ScaleBarVisible = scaleBar.Visible;
+                if (scaleBar.X is { } x && scaleBar.Y is { } y)
+                    tab.ScaleBarPosition = new Point(x, y);
+            }
+        }
         WorkspaceTabs.Add(tab);
         SelectedWorkspaceTab = tab;
-        Status = "Открыто: " + Path.GetFileName(path);
+        Status = "Открыто: " + Path.GetFileName(fullPath);
     }
 
-    public string SaveSelected(string? targetPath = null)
+    public string SaveSelected(string? targetPath = null, bool overlayGraphics = false)
     {
         if (SelectedWorkspaceTab is SnapshotTab snapshot)
-            return SaveSnapshot(snapshot, targetPath);
+            return SaveSnapshot(snapshot, targetPath, overlayGraphics);
         if (SelectedWorkspaceTab is LivePreviewTab)
-            return SaveCurrentFrame(targetPath);
+            return SaveCurrentFrame(targetPath, overlayGraphics);
         throw new InvalidOperationException("Нет активной вкладки для сохранения.");
     }
 
-    private string SaveCurrentFrame(string? targetPath = null)
+    private string SaveCurrentFrame(string? targetPath = null, bool overlayGraphics = false)
     {
         ApplySettings();
-        var frame = _session.CapturePhotoFrame();
+        using var frameLease = _session.CapturePhotoFrame();
+        var frame = frameLease.Frame;
         string path;
         if (string.IsNullOrWhiteSpace(targetPath))
         {
@@ -652,10 +855,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             path = Path.GetFullPath(targetPath);
         }
 
-        BitmapSource bitmap = CreateFrameBitmap(frame);
-        if (SelectedWorkspaceTab is { } tab && HasMeasurementOverlay)
-            bitmap = ComposeOverlay(bitmap, tab);
-        SaveBitmap(bitmap, path);
+        BitmapSource originalImage = CreateFrameBitmap(frame);
+        WorkspaceTab? sourceTab = SelectedWorkspaceTab is LivePreviewTab ? SelectedWorkspaceTab : null;
+        bool shouldFlatten = overlayGraphics && sourceTab is not null &&
+            (sourceTab.Measurements.Count > 0 || sourceTab.ScaleBarVisible);
+        BitmapSource imageToSave = shouldFlatten
+            ? ComposeOverlay(originalImage, sourceTab!)
+            : originalImage;
+        string? originalCompanion = null;
+        if (shouldFlatten)
+        {
+            originalCompanion = FindOriginalCompanionPath(path);
+            SaveBitmap(originalImage, originalCompanion);
+        }
+        SaveBitmap(imageToSave, path);
+        var metadata = CreateImageDocumentMetadata(path, sourceTab, frame.Width, frame.Height, frame);
+        if (originalCompanion is not null)
+        {
+            metadata.GraphicsFlattened = true;
+            metadata.OriginalImageFileName = Path.GetFileName(originalCompanion);
+        }
+        ImageSidecarStore.Save(path, metadata);
         OpenImage(path);
         Status = "Снимок сохранён: " + Path.GetFileName(path);
         return path;
@@ -674,24 +894,142 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return bitmap;
     }
 
-    private string SaveSnapshot(SnapshotTab snapshot, string? targetPath)
+    private string SaveSnapshot(SnapshotTab snapshot, string? targetPath, bool overlayGraphics)
     {
         string path = Path.GetFullPath(targetPath ?? snapshot.Path);
-        BitmapSource bitmap = HasMeasurementOverlay ? ComposeOverlay(snapshot.Image, snapshot) : snapshot.Image;
-        SaveBitmap(bitmap, path);
-        if (!string.Equals(Path.GetFullPath(snapshot.Path), path, StringComparison.OrdinalIgnoreCase))
-            OpenImage(path);
-        else
-            Status = "Снимок сохранён: " + Path.GetFileName(path);
+        bool samePath = string.Equals(Path.GetFullPath(snapshot.Path), path, StringComparison.OrdinalIgnoreCase);
+        bool shouldFlatten = overlayGraphics && (snapshot.Measurements.Count > 0 || snapshot.ScaleBarVisible);
+        string? originalCompanion = null;
+        if (shouldFlatten)
+        {
+            string? existingOriginal = ResolveCleanImagePath(snapshot.Path, snapshot.Metadata);
+            originalCompanion = existingOriginal is not null && samePath
+                ? existingOriginal
+                : FindOriginalCompanionPath(path, snapshot);
+            string sourceImagePath = ResolveCleanImagePath(snapshot.Path, snapshot.Metadata) ?? snapshot.Path;
+            if (!string.Equals(Path.GetFullPath(sourceImagePath), Path.GetFullPath(originalCompanion), StringComparison.OrdinalIgnoreCase))
+            {
+                if (existingOriginal is not null &&
+                    string.Equals(Path.GetExtension(existingOriginal), Path.GetExtension(originalCompanion), StringComparison.OrdinalIgnoreCase))
+                    File.Copy(existingOriginal, originalCompanion, overwrite: false);
+                else
+                    SaveBitmap(snapshot.Image, originalCompanion);
+            }
+            SaveBitmap(ComposeOverlay(snapshot.Image, snapshot), path);
+        }
+        else if (!samePath || snapshot.Metadata?.GraphicsFlattened == true)
+        {
+            string? sourcePath = ResolveCleanImagePath(snapshot.Path, snapshot.Metadata) ?? snapshot.Path;
+            if (!string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(sourcePath) &&
+                string.Equals(Path.GetExtension(sourcePath), Path.GetExtension(path), StringComparison.OrdinalIgnoreCase))
+                File.Copy(sourcePath, path, overwrite: true);
+            else
+                SaveBitmap(snapshot.Image, path);
+        }
+
+        var metadata = CreateImageDocumentMetadata(path, snapshot, snapshot.Image.PixelWidth,
+            snapshot.Image.PixelHeight, frame: null);
+        metadata.GraphicsFlattened = originalCompanion is not null;
+        metadata.OriginalImageFileName = originalCompanion is null ? null : Path.GetFileName(originalCompanion);
+        ImageSidecarStore.Save(path, metadata);
+        snapshot.Metadata = metadata;
+        if (!samePath) OpenImage(path);
+        Status = shouldFlatten
+            ? "Снимок сохранён с наложенной графикой: " + Path.GetFileName(path)
+            : "Снимок и измерения сохранены: " + Path.GetFileName(path);
         return path;
+    }
+
+    private static string? ResolveCleanImagePath(string imagePath, ImageDocumentMetadata? metadata)
+    {
+        if (metadata is not { GraphicsFlattened: true, OriginalImageFileName: { Length: > 0 } fileName } ||
+            !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal))
+            return null;
+        string imageDirectory = Path.GetDirectoryName(Path.GetFullPath(imagePath))!;
+        string candidate = Path.GetFullPath(Path.Combine(imageDirectory, fileName));
+        if (string.Equals(candidate, Path.GetFullPath(imagePath), StringComparison.OrdinalIgnoreCase))
+            return null;
+        return File.Exists(candidate) ? candidate : null;
+    }
+
+    private static string FindOriginalCompanionPath(string outputPath, SnapshotTab? snapshot = null)
+    {
+        string fullOutputPath = Path.GetFullPath(outputPath);
+        string? existingOriginal = snapshot is null ? null : ResolveCleanImagePath(snapshot.Path, snapshot.Metadata);
+        string directory = Path.GetDirectoryName(fullOutputPath)!;
+        string stem = Path.GetFileNameWithoutExtension(fullOutputPath);
+        string extension = Path.GetExtension(fullOutputPath);
+        for (int suffix = 1; ; suffix++)
+        {
+            string name = suffix == 1 ? $"{stem}.original{extension}" : $"{stem}.original-{suffix}{extension}";
+            string candidate = Path.Combine(directory, name);
+            if (existingOriginal is not null &&
+                string.Equals(Path.GetFullPath(candidate), Path.GetFullPath(existingOriginal), StringComparison.OrdinalIgnoreCase))
+                return candidate;
+            if (!File.Exists(candidate)) return candidate;
+        }
     }
 
     private BitmapSource ComposeOverlay(BitmapSource image, WorkspaceTab tab)
     {
-        double micrometersPerPixel = FindMicrometersPerPixel(
-            CurrentObjectiveMagnification, image.PixelWidth, image.PixelHeight) ?? 0;
+        if (tab.Measurements.Count == 0 && !tab.ScaleBarVisible) return image;
+        int objective = tab is SnapshotTab snapshotWithMetadata &&
+            snapshotWithMetadata.Metadata is { ObjectiveMagnification: > 0 } metadata
+                ? metadata.ObjectiveMagnification
+                : CurrentObjectiveMagnification;
+        double micrometersPerPixel = tab is SnapshotTab measuredSnapshot &&
+            measuredSnapshot.Metadata?.MicrometersPerPixel is { } savedScale &&
+            double.IsFinite(savedScale) && savedScale > 0
+                ? savedScale
+                : FindMicrometersPerPixel(objective, image.PixelWidth, image.PixelHeight) ?? 0;
         return MeasurementOverlayRenderer.Compose(image, tab, micrometersPerPixel,
             MeasurementLineColor, MeasurementSignificantDigits, ScaleBarLengthMicrometers);
+    }
+
+    private ImageDocumentMetadata CreateImageDocumentMetadata(
+        string path, WorkspaceTab? tab, int width, int height, Frame? frame)
+    {
+        var savedMetadata = (tab as SnapshotTab)?.Metadata;
+        int objective = savedMetadata is { ObjectiveMagnification: > 0 }
+            ? savedMetadata.ObjectiveMagnification
+            : CurrentObjectiveMagnification;
+        double? scale = savedMetadata?.MicrometersPerPixel is { } savedScale &&
+            double.IsFinite(savedScale) && savedScale > 0
+                ? savedScale
+                : FindMicrometersPerPixel(objective, width, height);
+
+        CameraSettingsSnapshot? camera = savedMetadata?.Camera;
+        if (frame is not null)
+        {
+            var controls = _session.Camera?.Controls;
+            camera = new CameraSettingsSnapshot(
+                SelectedCamera?.Provider,
+                SelectedCamera?.Id,
+                SelectedCamera?.Name,
+                frame.Width,
+                frame.Height,
+                frame.Format,
+                frame.Timestamp,
+                controls?.AutoExposure,
+                controls is null ? null : controls.ExposureTimeUs / 1000.0,
+                controls is null ? null : controls.Gain);
+        }
+
+        ScaleBarSnapshot? scaleBar = tab is null ? null : new ScaleBarSnapshot(
+            tab.ScaleBarVisible, tab.ScaleBarPosition?.X, tab.ScaleBarPosition?.Y, ScaleBarLengthMicrometers);
+        return new ImageDocumentMetadata
+        {
+            ImageFileName = Path.GetFileName(path),
+            ImageWidth = width,
+            ImageHeight = height,
+            SavedAt = DateTimeOffset.Now,
+            ObjectiveMagnification = objective,
+            MicrometersPerPixel = scale,
+            Camera = camera,
+            Measurements = tab?.Measurements.ToList() ?? [],
+            ScaleBar = scaleBar,
+        };
     }
 
     private static BitmapImage LoadImage(string path)
@@ -743,7 +1081,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public BitmapSource? GetCalibrationImage()
     {
         if (SelectedWorkspaceTab is SnapshotTab snapshot) return snapshot.Image;
-        if (_session.Camera?.LatestFrame is not { } frame) return null;
+        using var lease = _session.Camera?.AcquireLatestFrame();
+        if (lease is null) return null;
+        var frame = lease.Frame;
         var format = frame.Format switch
         {
             MicroLab.Core.PixelFormat.Gray8 => System.Windows.Media.PixelFormats.Gray8,
@@ -858,6 +1198,86 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return true;
     }
 
+    public OpticalSystemSettingsDraft CreateOpticalSystemSettingsDraft() => new(
+        Cameras.ToArray(), SelectedCamera, Objectives, _preferences.CMountMagnification, IsRecording);
+
+    public void ApplyOpticalSystemSettings(OpticalSystemSettingsDraft draft)
+    {
+        if (draft.Objectives.Count == 0)
+            throw new InvalidOperationException("Добавьте хотя бы один объектив.");
+        if (draft.Objectives.Any(objective => objective.Magnification <= 0 ||
+            (objective.NumericalAperture is { } na && (!double.IsFinite(na) || na <= 0)) ||
+            (objective.WorkingDistanceMm is { } wd && (!double.IsFinite(wd) || wd <= 0))))
+            throw new InvalidOperationException("Увеличение должно быть положительным; NA и WD должны быть положительными или пустыми.");
+        if (draft.Objectives.Select(objective => objective.Magnification).Distinct().Count() != draft.Objectives.Count)
+            throw new InvalidOperationException("Увеличения объективов должны быть уникальны.");
+        if (draft.CMountMagnification is { } cMount &&
+            (!double.IsFinite(cMount) || cMount < 0.30 || cMount > 2.50))
+            throw new InvalidOperationException("Увеличение C-mount должно быть в диапазоне 0,30–2,50× или оставаться пустым.");
+        if (IsRecording && draft.SelectedCamera is { } requestedCamera && !SameCamera(SelectedCamera, requestedCamera))
+            throw new InvalidOperationException("Остановите запись перед сменой камеры.");
+        if (draft.SelectedCamera is { } selected && !Cameras.Any(camera => SameCamera(camera, selected)))
+            throw new InvalidOperationException("Выбранная камера больше не обнаружена. Обновите список камер.");
+
+        int previouslySelectedMagnification = CurrentObjectiveMagnification;
+        List<ObjectiveProfile> profiles = draft.Objectives
+            .OrderBy(objective => objective.Magnification)
+            .Select(objective => objective.Clone()).ToList();
+        _preferences.Objectives = profiles.Select(objective => objective.Clone()).ToList();
+        _preferences.CMountMagnification = draft.CMountMagnification;
+        Objectives.Clear();
+        foreach (ObjectiveProfile objective in profiles) Objectives.Add(objective);
+        int restoredMagnification = profiles.Any(objective =>
+            objective.Magnification == previouslySelectedMagnification)
+            ? previouslySelectedMagnification
+            : profiles[0].Magnification;
+        CurrentObjectiveMagnification = restoredMagnification;
+        OnPropertyChanged(nameof(CurrentObjectiveMagnification));
+        _preferences.CurrentObjectiveMagnification = restoredMagnification;
+        _preferences.Save();
+
+        if (draft.SelectedCamera is { } camera && !SameCamera(SelectedCamera, camera))
+            SelectedCamera = camera;
+    }
+
+    public string GetOpticalCameraDetails(CameraInfo? camera)
+    {
+        if (camera is null) return "Камера не выбрана.";
+        var lines = new List<string>
+        {
+            $"Название: {camera.Name}",
+            $"Тип: {(camera.IsMono ? "монохромная" : "цветная")}",
+            $"ID устройства: {camera.Id}",
+            $"Доступные разрешения: {(camera.Resolutions.Count == 0 ? "нет данных" : string.Join("; ", camera.Resolutions))}",
+        };
+        if (_session.Camera is { } active && SameCamera(active.Info, camera))
+        {
+            if (active.Controls is { } controls)
+            {
+                var exposure = controls.ExposureTimeRange;
+                var gain = controls.GainRange;
+                lines.Add($"Экспозиция: {controls.ExposureTimeUs} мкс (диапазон {exposure.Min}–{exposure.Max} мкс)");
+                lines.Add(gain is { } range
+                    ? $"Усиление: {controls.Gain} (диапазон {range.Min}–{range.Max})"
+                    : "Усиление: камера не сообщает поддержку");
+            }
+            else
+            {
+                lines.Add("Экспозиция и усиление: камера не сообщает поддержку");
+            }
+            using var frameLease = active.AcquireLatestFrame();
+            lines.Add(frameLease is { } lease
+                ? $"Формат потока: {lease.Frame.Format}, 8 бит на канал (разрядность сенсора отдельно не сообщается)"
+                : "Разрядность: ожидается первый кадр");
+        }
+        else
+        {
+            lines.Add("Экспозиция и усиление: откройте выбранную камеру для чтения параметров");
+            lines.Add("Разрядность сенсора: не предоставлена драйвером");
+        }
+        return string.Join(Environment.NewLine, lines);
+    }
+
     public CameraSettingsDraft CreateCameraSettingsDraft()
     {
         return new CameraSettingsDraft(
@@ -950,6 +1370,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(MeasurementSignificantDigits));
         OnPropertyChanged(nameof(MeasurementLineColor));
         OnPropertyChanged(nameof(ScaleBarLengthMicrometers));
+        RefreshMeasurementResultRows();
     }
 
     private static Color ParseColorHex(string hex)
@@ -1046,6 +1467,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _timer.Stop();
+        if (_resultsTab is not null)
+            _resultsTab.Measurements.CollectionChanged -= OnMeasurementResultsCollectionChanged;
         Presenter.Dispose();
         _session.Dispose();
     }

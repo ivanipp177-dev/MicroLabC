@@ -49,10 +49,11 @@ public interface ICamera : IDisposable
     void Start(Resolution resolution);
     void Stop();
 
-    /// <summary>Последний полученный кадр (или null, если кадров ещё не было).</summary>
-    Frame? LatestFrame { get; }
+    /// <summary>Получить lease последнего кадра. Его необходимо освободить после чтения.</summary>
+    FrameLease? AcquireLatestFrame();
 
-    event EventHandler<Frame>? FrameArrived;
+    /// <summary>Сигнал о появлении нового кадра; payload не удерживает буфер.</summary>
+    event EventHandler? FrameArrived;
     event EventHandler<CameraFault>? Faulted;
     event EventHandler? ExposureChanged;
 

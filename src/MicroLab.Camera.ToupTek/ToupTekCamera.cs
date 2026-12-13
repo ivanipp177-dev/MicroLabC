@@ -1,4 +1,5 @@
 using MicroLab.Core;
+using MicroLab.Imaging;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MicroLab.Camera.ToupTek;
@@ -82,7 +83,16 @@ public sealed class ToupTekCamera : ICamera, ICameraImageControls
     public CameraInfo Info { get; }
     public Resolution? CurrentResolution { get; private set; }
     public bool IsRunning => _running;
-    public Frame? LatestFrame => Volatile.Read(ref _latest);
+    public FrameLease? AcquireLatestFrame()
+    {
+        while (true)
+        {
+            Frame? frame = Volatile.Read(ref _latest);
+            if (frame is null) return null;
+            try { return frame.AcquireLease(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
     public long TotalFrames => Interlocked.Read(ref _total);
     public ICameraImageControls? Controls => this;
 
@@ -95,7 +105,7 @@ public sealed class ToupTekCamera : ICamera, ICameraImageControls
         }
     }
 
-    public event EventHandler<Frame>? FrameArrived;
+    public event EventHandler? FrameArrived;
     public event EventHandler<CameraFault>? Faulted;
     public event EventHandler? ExposureChanged;
 
@@ -109,6 +119,7 @@ public sealed class ToupTekCamera : ICamera, ICameraImageControls
                 _running = false;
                 _cam.Stop();
             }
+            ClearLatestFrame();
             if (!_cam.put_eSize((uint)resolution.Index))
                 throw new InvalidOperationException($"Камера не приняла разрешение {resolution}.");
             if (!_cam.get_FinalSize(out _width, out _height))
@@ -130,9 +141,12 @@ public sealed class ToupTekCamera : ICamera, ICameraImageControls
     {
         lock (_lock)
         {
-            if (!_running) return;
-            _running = false;
-            _cam.Stop();
+            if (_running)
+            {
+                _running = false;
+                _cam.Stop();
+            }
+            ClearLatestFrame();
         }
     }
 
@@ -149,10 +163,12 @@ public sealed class ToupTekCamera : ICamera, ICameraImageControls
                 break;
             case Toupcam.eEVENT.EVENT_DISCONNECTED:
                 _running = false;
+                ClearLatestFrame();
                 Faulted?.Invoke(this, new CameraFault(CameraFaultKind.Disconnected, "Камера отключена."));
                 break;
             case Toupcam.eEVENT.EVENT_ERROR:
                 _running = false;
+                ClearLatestFrame();
                 Faulted?.Invoke(this, new CameraFault(CameraFaultKind.Error, "Ошибка камеры."));
                 break;
             case Toupcam.eEVENT.EVENT_NOFRAMETIMEOUT:
@@ -164,17 +180,29 @@ public sealed class ToupTekCamera : ICamera, ICameraImageControls
     private void PullFrame()
     {
         if (!_running) return;
-        int w = _width, h = _height, stride = w * 4;
-        // Новый буфер на каждый кадр: кадр неизменяем и может жить в записи/превью сколько нужно.
-        // Если при 4K появятся паузы GC — заменить на пул буферов (см. README, «Оптимизация»).
-        var data = GC.AllocateUninitializedArray<byte>(stride * h);
-        if (!_cam.PullImage(data, 0, 32, stride, out Toupcam.FrameInfoV4 _)) return;
-        var frame = new Frame(w, h, PixelFormat.Bgr32, data, stride, _seq++, DateTimeOffset.Now);
-        Volatile.Write(ref _latest, frame);
-        Interlocked.Increment(ref _total);
-        _meter.Tick();
-        FrameArrived?.Invoke(this, frame);
+        int w = _width, h = _height, stride = checked(w * 4);
+        var buffer = CameraFramePool.Shared.TryRent(checked(stride * h));
+        if (buffer is null) return;
+        try
+        {
+            if (!_cam.PullImage(buffer.Buffer, 0, 32, stride, out Toupcam.FrameInfoV4 _)) return;
+            if (!_running) return;
+
+            var frame = new Frame(w, h, PixelFormat.Bgr32, buffer.Buffer, stride, _seq++, DateTimeOffset.Now, buffer);
+            buffer = null;
+            Frame? previous = Interlocked.Exchange(ref _latest, frame);
+            Interlocked.Increment(ref _total);
+            _meter.Tick();
+            try { FrameArrived?.Invoke(this, EventArgs.Empty); }
+            finally { previous?.Dispose(); }
+        }
+        finally
+        {
+            buffer?.Dispose();
+        }
     }
+
+    private void ClearLatestFrame() => Interlocked.Exchange(ref _latest, null)?.Dispose();
 
     public void Dispose()
     {
@@ -183,7 +211,8 @@ public sealed class ToupTekCamera : ICamera, ICameraImageControls
             if (_disposed) return;
             _disposed = true;
             _running = false;
-            _cam.Close(); // останавливает поток SDK
+            try { _cam.Close(); } // останавливает поток SDK
+            finally { ClearLatestFrame(); }
         }
     }
 

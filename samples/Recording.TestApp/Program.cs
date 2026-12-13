@@ -26,8 +26,14 @@ Console.WriteLine($"Открыта {cam.Info.Name}, разрешение {cam.Cu
                   (session.MinResolutionSupported ? "" : " (1920x1080 не поддерживается)"));
 
 var sw = System.Diagnostics.Stopwatch.StartNew();
-while (cam.LatestFrame is null && sw.Elapsed < TimeSpan.FromSeconds(10)) Thread.Sleep(20);
-if (cam.LatestFrame is null) { Console.WriteLine("Нет кадров за 10 с."); return 2; }
+bool hasFrame = false;
+while (!hasFrame && sw.Elapsed < TimeSpan.FromSeconds(10))
+{
+    using var lease = cam.AcquireLatestFrame();
+    hasFrame = lease is not null;
+    if (!hasFrame) Thread.Sleep(20);
+}
+if (!hasFrame) { Console.WriteLine("Нет кадров за 10 с."); return 2; }
 Thread.Sleep(1000); // даём измерить частоту
 Console.WriteLine($"Частота камеры: {cam.MeasuredFps:0.0} к/с, запись с {session.EffectiveRecordFps():0.##} к/с");
 

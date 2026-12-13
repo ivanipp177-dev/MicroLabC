@@ -80,9 +80,9 @@ public class VideoRecorderTests
     {
         const int w = 320, h = 240;
         var data = new byte[w * h * 4];
-        var frame = new Frame(w, h, PixelFormat.Bgr32, data, w * 4, 0, DateTimeOffset.Now);
+        using var frame = new Frame(w, h, PixelFormat.Bgr32, data, w * 4, 0, DateTimeOffset.Now);
         string path = Path.Combine(Helpers.TempDir(), "t.mp4");
-        using var rec = VideoRecorder.Start(new VideoRecordingOptions(path, w, h, PixelFormat.Bgr32, 20), () => frame);
+        using var rec = VideoRecorder.Start(new VideoRecordingOptions(path, w, h, PixelFormat.Bgr32, 20), frame.AcquireLease);
         Thread.Sleep(1500);
         var r = rec.Stop();
         Assert.True(File.Exists(path));
@@ -95,7 +95,7 @@ public class VideoRecorderTests
     public void FailsCleanlyWhenNoFramesEver()
     {
         string path = Path.Combine(Helpers.TempDir(), "empty.mp4");
-        using var rec = VideoRecorder.Start(new VideoRecordingOptions(path, 64, 64, PixelFormat.Bgr32, 10), () => null);
+        using var rec = VideoRecorder.Start(new VideoRecordingOptions(path, 64, 64, PixelFormat.Bgr32, 10), () => (FrameLease?)null);
         Thread.Sleep(300);
         var ex = Record.Exception(() => rec.Stop());
         // либо пустая запись без кадров, либо понятная ошибка — но не зависание
