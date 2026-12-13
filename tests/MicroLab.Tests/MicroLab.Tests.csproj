@@ -15,6 +15,9 @@
     <ProjectReference Include="..\..\src\MicroLab.Recording\MicroLab.Recording.csproj" />
     <ProjectReference Include="..\..\src\MicroLab.Camera.Simulated\MicroLab.Camera.Simulated.csproj" />
     <ProjectReference Include="..\..\src\MicroLab.Imaging\MicroLab.Imaging.csproj" />
+    <ProjectReference Include="..\..\src\MicroLab.Session\MicroLab.Session.csproj" />
+    <ProjectReference Include="..\..\src\MicroLab.Methods.Abstractions\MicroLab.Methods.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\MicroLab.Hardware.Abstractions\MicroLab.Hardware.Abstractions.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

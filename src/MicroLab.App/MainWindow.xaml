@@ -51,6 +51,14 @@
                 <TextBlock Text="{Binding Header}" VerticalAlignment="Center"/>
             </DockPanel>
         </DataTemplate>
+        <Style x:Key="KohlerDiagramStyle" TargetType="{x:Type local:KohlerIlluminationDiagram}">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Step.IllustrationKey}" Value="kohler-brightfield">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <DataTemplate DataType="{x:Type local:LivePreviewTab}">
             <wpf:CameraView HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                             Presenter="{Binding DataContext.Presenter, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
@@ -65,6 +73,35 @@
                             SignificantDigits="{Binding DataContext.MeasurementSignificantDigits, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
                             MeasurementLineColor="{Binding DataContext.MeasurementLineColor, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
                             ScaleBarLengthMicrometers="{Binding DataContext.ScaleBarLengthMicrometers, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"/>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type local:MethodInstructionTab}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="28,22" MaxWidth="980" HorizontalAlignment="Left">
+                    <TextBlock Text="{Binding MethodName}" Foreground="#FF367FB5" FontSize="13" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding Step.Title}" FontSize="24" FontWeight="SemiBold" Margin="0,4,0,8" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding Step.Summary}" FontSize="15" Foreground="#FF46525E" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                    <local:KohlerIlluminationDiagram Margin="0,0,0,16" Style="{StaticResource KohlerDiagramStyle}"/>
+                    <ItemsControl ItemsSource="{Binding Step.Instructions}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,4,0,8" LastChildFill="True">
+                                    <TextBlock DockPanel.Dock="Left" Text="•" FontSize="18" Foreground="#FF367FB5" Margin="0,0,10,0"/>
+                                    <TextBlock Text="{Binding}" FontSize="14" TextWrapping="Wrap"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Border Background="#FFEFF6E9" BorderBrush="#FFC9DDBF" BorderThickness="1" CornerRadius="5"
+                            Padding="10" Margin="0,10,0,12"
+                            Visibility="{Binding Step.Caution, Converter={x:Static local:NotNullToVisibility.Instance}}">
+                        <TextBlock Text="{Binding Step.Caution}" TextWrapping="Wrap" Foreground="#FF39552E"/>
+                    </Border>
+                    <CheckBox Content="Пункт выполнен" IsChecked="{Binding ChecklistItem.IsCompleted, Mode=TwoWay}"
+                              FontSize="14" FontWeight="SemiBold" Margin="0,4,0,18"/>
+                    <TextBlock Text="{Binding DataContext.HardwareModeText, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                               Foreground="#FF65717D" FontStyle="Italic"/>
+                </StackPanel>
+            </ScrollViewer>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:SnapshotTab}">
             <wpf:ZoomImageView HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
@@ -91,6 +128,18 @@
     </Window.Resources>
     <DockPanel>
         <StatusBar DockPanel.Dock="Bottom">
+            <StatusBarItem ToolTip="Текущая учётная запись">
+                <TextBlock Text="{Binding UserDisplayText}" MaxWidth="180" TextTrimming="CharacterEllipsis"/>
+            </StatusBarItem>
+            <Separator/>
+            <StatusBarItem ToolTip="Активный профиль настроек">
+                <TextBlock Text="{Binding EnvironmentDisplayText}" MaxWidth="240" TextTrimming="CharacterEllipsis"/>
+            </StatusBarItem>
+            <Separator/>
+            <StatusBarItem ToolTip="Путь и сведения о текущем сеансе">
+                <TextBlock Text="{Binding SessionDisplayText}" MaxWidth="300" TextTrimming="CharacterEllipsis"/>
+            </StatusBarItem>
+            <Separator/>
             <StatusBarItem Content="{Binding FrameInfo}"
                            Visibility="{Binding IsSnapshotSelected, Converter={x:Static local:InvertBool.Instance}}"/>
             <Separator Visibility="{Binding IsSnapshotSelected, Converter={x:Static local:InvertBool.Instance}}"/>
@@ -114,6 +163,7 @@
         </StatusBar>
 
         <Menu DockPanel.Dock="Top">
+            <MenuItem Header="Вход" Click="SwitchUser_Click"/>
             <MenuItem Header="Файл">
                 <MenuItem Header="Открыть..." Click="OpenImage_Click"/>
                 <MenuItem Header="Сохранить" Click="Save_Click"/>
@@ -121,12 +171,35 @@
                 <Separator/>
                 <MenuItem Header="Выход" Click="Exit_Click"/>
             </MenuItem>
+            <MenuItem Header="Сеанс">
+                <MenuItem Header="Новый сеанс..." Click="NewSession_Click"
+                          IsEnabled="{Binding IsSessionActive, Converter={x:Static local:InvertBool.Instance}}"/>
+                <MenuItem Header="Завершить сеанс" Click="EndSession_Click" IsEnabled="{Binding IsSessionActive}"/>
+                <Separator/>
+                <MenuItem Header="Журнал событий..." Click="SessionEventLog_Click" IsEnabled="{Binding HasSessionHistory}"/>
+            </MenuItem>
+            <MenuItem Header="Методики" ItemsSource="{Binding Methods}" IsEnabled="{Binding IsSessionActive}"
+                      Visibility="{Binding HasMethods, Converter={StaticResource BoolToVis}}"
+                      ToolTip="Сначала создайте сеанс">
+                <MenuItem.ItemContainerStyle>
+                    <Style TargetType="{x:Type MenuItem}">
+                        <Setter Property="Header" Value="{Binding Name}"/>
+                        <EventSetter Event="Click" Handler="MethodMenuItem_Click"/>
+                    </Style>
+                </MenuItem.ItemContainerStyle>
+            </MenuItem>
             <MenuItem Header="Настройки">
                 <MenuItem Header="Камера..." Click="CameraSettings_Click"/>
                 <MenuItem Header="Оптическая система..." Click="OpticalSystemSettings_Click"/>
                 <MenuItem Header="Файлы..." Click="FilesSettings_Click"/>
                 <MenuItem Header="Папка видеозаписей..." Click="SettingsFolders_Click"/>
-                <MenuItem Header="Калибровка..." Click="Calibration_Click"/>
+                <Separator/>
+                <MenuItem Header="Права доступа..." Click="AccessControl_Click"
+                          Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}"/>
+                <MenuItem Header="Вернуться к своему окружению" Click="ReturnToMyEnvironment_Click"
+                          Visibility="{Binding IsEditingOtherEnvironment, Converter={StaticResource BoolToVis}}"/>
+                <MenuItem Header="Калибровка..." Click="Calibration_Click"
+                          Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}"/>
                 <MenuItem Header="Измерения..." Click="MeasurementSettings_Click"/>
             </MenuItem>
             <MenuItem Header="Помощь">
@@ -348,10 +421,10 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <ToggleButton Grid.Column="0" IsChecked="{Binding IsResultsPanelOpen, Mode=TwoWay}"
-                              ToolTip="Скрыть или показать результаты измерений" Padding="2" MinHeight="120">
+                              ToolTip="Скрыть или показать результаты и методику" Padding="2" MinHeight="120">
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                         <TextBlock Text="Σ" FontSize="16" HorizontalAlignment="Center"/>
-                        <TextBlock Text="Результаты" Margin="0,8,0,0" HorizontalAlignment="Center">
+                        <TextBlock Text="Панель" Margin="0,8,0,0" HorizontalAlignment="Center">
                             <TextBlock.LayoutTransform>
                                 <RotateTransform Angle="270"/>
                             </TextBlock.LayoutTransform>
@@ -360,34 +433,101 @@
                 </ToggleButton>
                 <Border Grid.Column="1" Width="380" BorderBrush="#FFE0E0E0" BorderThickness="1,0,0,0"
                         Visibility="{Binding IsResultsPanelOpen, Converter={StaticResource BoolToVis}}">
-                    <DockPanel LastChildFill="True">
-                        <DockPanel DockPanel.Dock="Top" Margin="10,8,10,6">
-                            <Button DockPanel.Dock="Right" Content="Экспорт CSV" Click="ExportMeasurementResults_Click"
-                                    IsEnabled="{Binding HasMeasurementResults}" Padding="9,4"
-                                    ToolTip="Сохранить текущую таблицу измерений в CSV"/>
-                            <TextBlock Text="Результаты измерений" VerticalAlignment="Center"
-                                       FontSize="15" FontWeight="SemiBold" Foreground="#FF23466B"/>
-                        </DockPanel>
-                        <DataGrid ItemsSource="{Binding MeasurementResultRows}" AutoGenerateColumns="False"
-                                  IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
-                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                                  SelectionMode="Single" Margin="8,0,8,8">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Фигура" Binding="{Binding Figure}" Width="115"/>
-                                <DataGridTemplateColumn Header="Результат" Width="*">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Margin="4,3">
-                                                <TextBlock Text="{Binding Values}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                                <TextBlock Text="{Binding Details}" Foreground="#FF59636E"
-                                                           TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                            </DataGrid.Columns>
-                        </DataGrid>
-                    </DockPanel>
+                    <TabControl SelectedIndex="{Binding RightPanelTabIndex, Mode=TwoWay}" BorderThickness="0">
+                        <TabItem Header="Результаты">
+                            <DockPanel LastChildFill="True">
+                                <DockPanel DockPanel.Dock="Top" Margin="10,8,10,6">
+                                    <Button DockPanel.Dock="Right" Content="Экспорт CSV" Click="ExportMeasurementResults_Click"
+                                            IsEnabled="{Binding HasMeasurementResults}" Padding="9,4"
+                                            ToolTip="Сохранить текущую таблицу измерений в CSV"/>
+                                    <TextBlock Text="Результаты измерений" VerticalAlignment="Center"
+                                               FontSize="15" FontWeight="SemiBold" Foreground="#FF23466B"/>
+                                </DockPanel>
+                                <DataGrid ItemsSource="{Binding MeasurementResultRows}" AutoGenerateColumns="False"
+                                          IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+                                          HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                          SelectionMode="Single" Margin="8,0,8,8">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Фигура" Binding="{Binding Figure}" Width="115"/>
+                                        <DataGridTemplateColumn Header="Результат" Width="*">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="4,3">
+                                                        <TextBlock Text="{Binding Values}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                        <TextBlock Text="{Binding Details}" Foreground="#FF59636E"
+                                                                   TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </DockPanel>
+                        </TabItem>
+                        <TabItem Header="Методика">
+                            <DockPanel LastChildFill="True">
+                                <Border DockPanel.Dock="Top" Background="#FFF4F7FA" BorderBrush="#FFE1E7ED"
+                                        BorderThickness="0,0,0,1" Padding="10">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <TextBlock Text="{Binding MethodProgressText}" DockPanel.Dock="Right"
+                                                       Foreground="#FF367FB5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding SelectedMethod.Name}" FontSize="15"
+                                                       FontWeight="SemiBold" Foreground="#FF23466B"/>
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding SelectedMethod.Summary}" TextWrapping="Wrap"
+                                                   Foreground="#FF59636E" Margin="0,4,0,0"/>
+                                        <TextBlock Text="{Binding HardwareModeText}" FontStyle="Italic"
+                                                   Foreground="#FF65717D" Margin="0,5,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Grid>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl ItemsSource="{Binding MethodChecklist}" Margin="8">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border BorderBrush="#FFE1E7ED" BorderThickness="1" CornerRadius="5"
+                                                            Padding="8" Margin="0,0,0,7">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel>
+                                                                <CheckBox IsChecked="{Binding IsCompleted, Mode=TwoWay}"
+                                                                          Content="{Binding Title}" FontWeight="SemiBold"
+                                                                          TextElement.Foreground="#FF263746"/>
+                                                                <TextBlock Text="{Binding Summary}" TextWrapping="Wrap"
+                                                                           Foreground="#FF59636E" Margin="22,4,0,0"/>
+                                                            </StackPanel>
+                                                            <Button Grid.Column="1" Content="Подробно" Padding="8,4"
+                                                                    VerticalAlignment="Top" Margin="8,0,0,0"
+                                                                    Command="{Binding DataContext.OpenMethodStepCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                                    CommandParameter="{Binding}"/>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                    <TextBlock Text="Выберите методику в меню «Методики». Пункты выполняются вручную; отметьте их после проверки."
+                                               TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Margin="20" Foreground="#FF65717D" TextAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="{x:Type TextBlock}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasActiveMethod}" Value="False">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                            </DockPanel>
+                        </TabItem>
+                    </TabControl>
                 </Border>
             </Grid>
         </Border>

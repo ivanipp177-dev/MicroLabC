@@ -91,6 +91,7 @@ public sealed class ZoomImageView : Border
         Margin = new Thickness(0, 0, 0, 16),
         Visibility = Visibility.Collapsed,
     };
+    private readonly ZoomImageInputController _inputController;
     private bool _updatingScrollBars;
     private WriteableBitmap? _liveBitmap;
     private double _imageWidth;
@@ -117,13 +118,9 @@ public sealed class ZoomImageView : Border
         _overlay.Children.Add(_horizontalScrollBar);
         _overlay.Children.Add(_verticalScrollBar);
         Child = _overlay;
-        _horizontalScrollBar.ValueChanged += OnHorizontalScrollBarValueChanged;
-        _verticalScrollBar.ValueChanged += OnVerticalScrollBarValueChanged;
-        PreviewMouseWheel += OnPreviewMouseWheel;
-        AddHandler(Mouse.PreviewMouseDownEvent, new MouseButtonEventHandler(OnPreviewMouseDown), handledEventsToo: true);
-        AddHandler(Mouse.PreviewMouseMoveEvent, new MouseEventHandler(OnPreviewMouseMove), handledEventsToo: true);
-        AddHandler(Mouse.PreviewMouseUpEvent, new MouseButtonEventHandler(OnPreviewMouseUp), handledEventsToo: true);
-        LostMouseCapture += OnLostMouseCapture;
+        _inputController = new ZoomImageInputController(this, _horizontalScrollBar, _verticalScrollBar,
+            OnPreviewMouseWheel, OnPreviewMouseDown, OnPreviewMouseMove, OnPreviewMouseUp,
+            OnLostMouseCapture, OnHorizontalScrollBarValueChanged, OnVerticalScrollBarValueChanged);
     }
 
     public ImageSource? Source

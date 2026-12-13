@@ -94,6 +94,30 @@ public class CaptureSessionTests
         }));
     }
 
+    [Fact]
+    public async Task ReconnectsCameraAutomaticallyAfterFault()
+    {
+        using var session = NewSession(out _);
+        var original = (SimulatedCamera)session.Open(session.FindCameras()[0]);
+        Helpers.WaitFrame(original);
+        var reconnected = new TaskCompletionSource<ICamera>(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.CameraReconnected += (_, e) => reconnected.TrySetResult(e.Camera);
+
+        original.SimulateFault();
+
+        var completed = await Task.WhenAny(reconnected.Task, Task.Delay(TimeSpan.FromSeconds(8)));
+        Assert.Same(reconnected.Task, completed);
+        var replacement = await reconnected.Task;
+        Assert.NotSame(original, replacement);
+        Assert.Same(replacement, session.Camera);
+        Assert.False(session.IsReconnecting);
+        Assert.True(Helpers.WaitUntil(() =>
+        {
+            using var lease = replacement.AcquireLatestFrame();
+            return lease is not null;
+        }));
+    }
+
     [FfmpegFact]
     public void CameraFaultStopsRecording()
     {

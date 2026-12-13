@@ -8,27 +8,31 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
+using MicroLab.Calibration;
 using MicroLab.Core;
+using CalibrationRecordModel = MicroLab.Calibration.CalibrationRecord;
 
 namespace MicroLab.App;
 
 public partial class CalibrationWindow : Window
 {
     private readonly BitmapSource? _currentImage;
-    private readonly List<CalibrationRecord> _records;
+    private readonly List<CalibrationRecordModel> _records;
+    private readonly string? _cameraId;
     private readonly int[] _objectiveMagnifications;
     private readonly Resolution[] _supportedResolutions;
     private readonly Dictionary<DataGridColumn, Resolution> _resolutionColumns = [];
     private readonly ObservableCollection<CalibrationTableRow> _rows = [];
     private DataGridColumn? _selectedResolutionColumn;
 
-    public CalibrationWindow(BitmapSource? currentImage, IEnumerable<CalibrationRecord> existingRecords,
-        int selectedObjectiveMagnification, IEnumerable<ObjectiveProfile> objectives,
+    public CalibrationWindow(BitmapSource? currentImage, IEnumerable<CalibrationRecordModel> existingRecords,
+        string? cameraId, int selectedObjectiveMagnification, IEnumerable<ObjectiveProfile> objectives,
         IEnumerable<Resolution> supportedResolutions)
     {
         InitializeComponent();
         _currentImage = currentImage;
         _records = existingRecords.ToList();
+        _cameraId = string.IsNullOrWhiteSpace(cameraId) ? null : cameraId.Trim();
         _objectiveMagnifications = objectives
             .Select(objective => objective.Magnification)
             .Where(magnification => magnification > 0)
@@ -66,7 +70,7 @@ public partial class CalibrationWindow : Window
         RefreshTable();
     }
 
-    public IReadOnlyList<CalibrationRecord> CalibrationRecords => _records;
+    public IReadOnlyList<CalibrationRecordModel> CalibrationRecords => _records;
     public int SelectedObjectiveMagnification =>
         ObjectiveComboBox.SelectedValue is int value ? value : _objectiveMagnifications[0];
 
@@ -91,7 +95,10 @@ public partial class CalibrationWindow : Window
         try
         {
             BitmapSource image = GetInputImage();
-            var result = MicrometerCalibrationAnalyzer.Analyze(image);
+            string cameraId = _cameraId ??
+                throw new InvalidOperationException("Выберите камеру или калибруйте снимок, содержащий ID камеры.");
+            byte[] grayscale = ToGrayscalePixels(image);
+            var result = MicroLab.Calibration.MicrometerCalibrationAnalyzer.Analyze(grayscale, image.PixelWidth, image.PixelHeight);
             int selectedObjective = SelectedObjectiveMagnification;
             int[] magnifications = AllObjectivesRadio.IsChecked == true
                 ? _objectiveMagnifications
@@ -101,17 +108,10 @@ public partial class CalibrationWindow : Window
             {
                 // Пока сохраняем существующее поведение оценки масштаба для остальных объективов.
                 double scaleFactor = (double)selectedObjective / magnification;
-                var record = new CalibrationRecord(
-                    magnification,
-                    image.PixelWidth,
-                    image.PixelHeight,
-                    result.MicrometersPerPixel * scaleFactor,
-                    result.MinimumIntervals,
-                    result.ScaleAngleDegrees,
-                    DateTimeOffset.Now);
-                int existingIndex = _records.FindIndex(item =>
-                    item.ObjectiveMagnification == magnification &&
-                    item.Width == image.PixelWidth && item.Height == image.PixelHeight);
+                var key = new CalibrationKey(cameraId, magnification, image.PixelWidth, image.PixelHeight);
+                double scale = result.MicrometersPerPixel * scaleFactor;
+                var record = new CalibrationRecordModel(key, scale, scale, DateTimeOffset.Now);
+                int existingIndex = _records.FindIndex(item => item.Key == key);
                 if (existingIndex >= 0) _records[existingIndex] = record;
                 else _records.Add(record);
             }
@@ -146,6 +146,17 @@ public partial class CalibrationWindow : Window
         image.EndInit();
         image.Freeze();
         return image;
+    }
+
+    private static byte[] ToGrayscalePixels(BitmapSource source)
+    {
+        var gray = new FormatConvertedBitmap(source, PixelFormats.Gray8, null, 0);
+        gray.Freeze();
+        int width = source.PixelWidth;
+        int height = source.PixelHeight;
+        var pixels = new byte[checked(width * height)];
+        gray.CopyPixels(pixels, width, 0);
+        return pixels;
     }
 
     private void RefreshTable()
@@ -184,29 +195,29 @@ public partial class CalibrationWindow : Window
         {
             var values = new Dictionary<string, string>();
             var objectiveRecords = _records
-                .Where(item => item.ObjectiveMagnification == magnification && item.Width > 0 && item.Height > 0 &&
-                    double.IsFinite(item.MicrometersPerPixel) && item.MicrometersPerPixel > 0)
+                .Where(item => item.Key.CameraId == _cameraId && item.Key.ObjectiveMagnification == magnification)
                 .ToArray();
             foreach (Resolution resolution in _supportedResolutions)
             {
                 var record = objectiveRecords
-                    .Where(item => item.Width == resolution.Width && item.Height == resolution.Height)
+                    .Where(item => item.Key.Width == resolution.Width && item.Key.Height == resolution.Height)
                     .OrderByDescending(item => item.CalibratedAt)
                     .FirstOrDefault();
                 bool isApproximation = false;
                 if (record is null)
                 {
                     record = objectiveRecords
-                        .OrderBy(item => Math.Abs(Math.Log((double)item.Width / resolution.Width)))
-                        .ThenByDescending(item => item.CalibratedAt)
+                        .OrderByDescending(item => item.CalibratedAt)
                         .FirstOrDefault();
                     isApproximation = record is not null;
                 }
 
                 string value = record is null
                     ? "—"
-                    : (record.MicrometersPerPixel * record.Width / resolution.Width)
-                        .ToString("0.######", CultureInfo.CurrentCulture);
+                    : (Math.Abs(record.MicrometersPerPixelX - record.MicrometersPerPixelY) <=
+                        Math.Max(record.MicrometersPerPixelX, record.MicrometersPerPixelY) * 1e-9
+                        ? record.MicrometersPerPixelX.ToString("0.######", CultureInfo.CurrentCulture)
+                        : $"X {record.MicrometersPerPixelX:0.######} / Y {record.MicrometersPerPixelY:0.######}");
                 values[ResolutionLookupKey(resolution.Width, resolution.Height)] =
                     isApproximation ? $"≈ {value}" : value;
             }
@@ -286,7 +297,7 @@ public partial class CalibrationWindow : Window
         if (MessageBox.Show(this, $"Удалить калибровки для объектива {row.Magnification}×?",
             "Удаление строки", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
-        _records.RemoveAll(record => record.ObjectiveMagnification == row.Magnification);
+        _records.RemoveAll(record => record.Key.CameraId == _cameraId && record.Key.ObjectiveMagnification == row.Magnification);
         CalibrationResultText.Text = $"Удалены калибровки объектива {row.Magnification}×.";
         RefreshTable();
     }
@@ -306,7 +317,8 @@ public partial class CalibrationWindow : Window
             $"Удалить калибровки для разрешения {resolution.Width} × {resolution.Height} во всех строках?",
             "Удаление столбца", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
-        _records.RemoveAll(record => record.Width == resolution.Width && record.Height == resolution.Height);
+        _records.RemoveAll(record => record.Key.CameraId == _cameraId &&
+            record.Key.Width == resolution.Width && record.Key.Height == resolution.Height);
         CalibrationResultText.Text = $"Удалены калибровки для {resolution.Width} × {resolution.Height}.";
         RefreshTable();
     }

@@ -1,3 +1,4 @@
+using MicroLab.Calibration;
 using MicroLab.Core;
 using MicroLab.Measurement;
 
@@ -6,7 +7,7 @@ namespace MicroLab.Imaging;
 /// <summary>Метаданные снимка, хранящиеся отдельно от исходного файла изображения.</summary>
 public sealed class ImageDocumentMetadata
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public DateTimeOffset SavedAt { get; set; } = DateTimeOffset.Now;
@@ -17,7 +18,9 @@ public sealed class ImageDocumentMetadata
     public int ImageWidth { get; set; }
     public int ImageHeight { get; set; }
     public int ObjectiveMagnification { get; set; }
-    public double? MicrometersPerPixel { get; set; }
+    public double? MicrometersPerPixelX { get; set; }
+    public double? MicrometersPerPixelY { get; set; }
+    public CalibrationKey? CalibrationKey { get; set; }
     public CameraSettingsSnapshot? Camera { get; set; }
     /// <summary>Runtime geometry uses normalized coordinates; the sidecar writer stores pixel coordinates.</summary>
     public List<IMeasurementFigure> Measurements { get; set; } = [];

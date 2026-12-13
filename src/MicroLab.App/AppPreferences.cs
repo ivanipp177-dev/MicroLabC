@@ -1,6 +1,9 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using MicroLab.Calibration;
 using MicroLab.Core;
+using CalibrationRecordModel = MicroLab.Calibration.CalibrationRecord;
 
 namespace MicroLab.App;
 
@@ -22,9 +25,12 @@ public enum MeasurementResultFormat
 
 internal sealed class AppPreferences
 {
+    [JsonIgnore] private string? _storagePath;
+
     public AppPreferences() { }
 
     public string SessionDirectory { get; set; } = DefaultSessionDirectory;
+    public string VideoDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "video");
     public string WorkingDirectory { get; set; } = DefaultWorkingDirectory;
     public string SnapshotPrefix { get; set; } = "snap";
     public ImageFileFormat SnapshotFormat { get; set; } = ImageFileFormat.Png;
@@ -40,7 +46,12 @@ internal sealed class AppPreferences
     public bool AutoExposureOnStartup { get; set; } = true;
     public Resolution? VideoResolution { get; set; }
     public Resolution? PhotoResolution { get; set; }
-    public List<CalibrationRecord> Calibrations { get; set; } = [];
+    [JsonIgnore]
+    public List<CalibrationRecordModel> Calibrations { get; set; } = [];
+
+    // Raw JSON permits one-time migration from the pre-library record shape.
+    [JsonPropertyName("Calibrations")]
+    public List<JsonElement>? SerializedCalibrations { get; set; }
 
     private static string DefaultWorkingDirectory =>
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) is { Length: > 0 } path
@@ -53,21 +64,66 @@ internal sealed class AppPreferences
             : DefaultWorkingDirectory,
         "MicroLab", "Sessions");
 
-    private static string PreferencesPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MicroLab", "settings.json");
+    private static string LegacyPreferencesPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MicroLab", "settings.json");
 
-    public static AppPreferences Load()
+    private static string ProfilePreferencesPath(string accountId)
     {
+        string safeId = new string(accountId.Where(char.IsLetterOrDigit).ToArray());
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MicroLab", "Profiles", safeId, "settings.json");
+    }
+
+    public static AppPreferences Load(string? accountId = null, bool importLegacySettings = false)
+    {
+        string profilePath = ProfilePreferencesPath(string.IsNullOrWhiteSpace(accountId) ? "default" : accountId);
         try
         {
-            if (!File.Exists(PreferencesPath)) return new AppPreferences();
-            var preferences = JsonSerializer.Deserialize<AppPreferences>(File.ReadAllText(PreferencesPath))
-                ?? new AppPreferences();
+            string sourcePath = profilePath;
+            bool importedLegacy = false;
+            if (!File.Exists(sourcePath) && importLegacySettings && File.Exists(LegacyPreferencesPath))
+            {
+                sourcePath = LegacyPreferencesPath;
+                importedLegacy = true;
+            }
+            var serializerOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var preferences = File.Exists(sourcePath)
+                ? JsonSerializer.Deserialize<AppPreferences>(File.ReadAllText(sourcePath), serializerOptions) ?? new AppPreferences()
+                : new AppPreferences();
+            preferences._storagePath = profilePath;
+            bool migratedCalibrationRecords = false;
+            var calibrationRecords = new List<CalibrationRecordModel>();
+            foreach (JsonElement item in preferences.SerializedCalibrations ?? [])
+            {
+                try
+                {
+                    if (TryGetProperty(item, "Key", out _))
+                    {
+                        var current = item.Deserialize<CalibrationRecordModel>(serializerOptions);
+                        if (current is not null) calibrationRecords.Add(current);
+                    }
+                    else
+                    {
+                        var legacy = item.Deserialize<LegacyCalibrationSettingsEntry>(serializerOptions);
+                        if (legacy is null) continue;
+                        calibrationRecords.Add(LegacyCalibrationSettingsMigration.Migrate(
+                            new LegacyCalibrationEntry(legacy.ObjectiveMagnification, legacy.Width, legacy.Height,
+                                legacy.MicrometersPerPixel, legacy.CalibratedAt), preferences.CameraId));
+                        migratedCalibrationRecords = true;
+                    }
+                }
+                catch
+                {
+                    // Skip malformed individual records while retaining the rest of the settings file.
+                }
+            }
+            preferences.Calibrations = calibrationRecords;
             if (string.IsNullOrWhiteSpace(preferences.SessionDirectory))
                 preferences.SessionDirectory = DefaultSessionDirectory;
             if (string.IsNullOrWhiteSpace(preferences.WorkingDirectory))
                 preferences.WorkingDirectory = DefaultWorkingDirectory;
+            if (string.IsNullOrWhiteSpace(preferences.VideoDirectory))
+                preferences.VideoDirectory = Path.Combine(AppContext.BaseDirectory, "video");
             if (string.IsNullOrWhiteSpace(preferences.SnapshotPrefix) ||
                 preferences.SnapshotPrefix.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                 preferences.SnapshotPrefix = "snap";
@@ -102,20 +158,53 @@ internal sealed class AppPreferences
             if (!Enum.IsDefined(preferences.MeasurementResultFileFormat))
                 preferences.MeasurementResultFileFormat = MeasurementResultFormat.Markdown;
             preferences.Calibrations ??= [];
+            if (migratedCalibrationRecords || importedLegacy)
+            {
+                try { preferences.Save(); } catch { /* keep loaded settings even if the profile cannot be persisted */ }
+            }
             return preferences;
         }
         catch
         {
-            return new AppPreferences();
+            return new AppPreferences { _storagePath = profilePath };
         }
+    }
+
+    private static bool TryGetProperty(JsonElement element, string name, out JsonElement value)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            foreach (JsonProperty property in element.EnumerateObject())
+            {
+                if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    value = property.Value;
+                    return true;
+                }
+            }
+        }
+        value = default;
+        return false;
+    }
+
+    public sealed class LegacyCalibrationSettingsEntry
+    {
+        public LegacyCalibrationSettingsEntry() { }
+        public int ObjectiveMagnification { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public double MicrometersPerPixel { get; set; }
+        public DateTimeOffset CalibratedAt { get; set; }
     }
 
     public void Save()
     {
-        string directory = Path.GetDirectoryName(PreferencesPath)!;
+        SerializedCalibrations = Calibrations.Select(record => JsonSerializer.SerializeToElement(record)).ToList();
+        string path = _storagePath ?? ProfilePreferencesPath("default");
+        string directory = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(directory);
-        string temporaryPath = PreferencesPath + ".tmp";
+        string temporaryPath = path + ".tmp";
         File.WriteAllText(temporaryPath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(temporaryPath, PreferencesPath, overwrite: true);
+        File.Move(temporaryPath, path, overwrite: true);
     }
 }

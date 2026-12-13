@@ -7,6 +7,7 @@ using System.Windows.Media.Imaging;
 using MicroLab.Wpf;
 using MicroLab.Measurement;
 using MicroLab.Imaging;
+using MicroLab.Methods.Abstractions;
 using DomainLineMeasurement = MicroLab.Measurement.LineMeasurement;
 using DomainCircleMeasurement = MicroLab.Measurement.CircleMeasurement;
 using DomainEllipseMeasurement = MicroLab.Measurement.EllipseMeasurement;
@@ -350,6 +351,14 @@ public abstract class WorkspaceTab : INotifyPropertyChanged
 }
 
 public sealed class LivePreviewTab() : WorkspaceTab("Камера", canClose: false);
+
+public sealed class MethodInstructionTab(string methodName, MethodChecklistItem checklistItem)
+    : WorkspaceTab(checklistItem.Step.Title, canClose: true)
+{
+    public string MethodName { get; } = methodName;
+    public MethodChecklistItem ChecklistItem { get; } = checklistItem;
+    public MethodStepDefinition Step => ChecklistItem.Step;
+}
 
 public sealed class SnapshotTab(string path, BitmapImage image, ImageDocumentMetadata? metadata = null) : WorkspaceTab(System.IO.Path.GetFileName(path), canClose: true)
 {

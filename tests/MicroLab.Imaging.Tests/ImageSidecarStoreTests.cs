@@ -1,3 +1,4 @@
+using MicroLab.Calibration;
 using MicroLab.Core;
 using MicroLab.Imaging;
 using MicroLab.Measurement;
@@ -29,7 +30,9 @@ public sealed class ImageSidecarStoreTests
             ImageWidth = 1000,
             ImageHeight = 500,
             ObjectiveMagnification = 10,
-            MicrometersPerPixel = 0.125,
+            MicrometersPerPixelX = 0.125,
+            MicrometersPerPixelY = 0.125,
+            CalibrationKey = new CalibrationKey("device-7", 10, 1000, 500),
             Camera = new CameraSettingsSnapshot("sim", "device-7", "Test camera", 1920, 1080,
                 PixelFormat.Bgr32, DateTimeOffset.Parse("2026-12-12T10:11:12Z"), true, 2.5, 110),
             Measurements = figures,
@@ -49,7 +52,10 @@ public sealed class ImageSidecarStoreTests
             Assert.True(restored.GraphicsFlattened);
             Assert.Equal("sample.original.tif", restored.OriginalImageFileName);
             Assert.Equal(10, restored.ObjectiveMagnification);
-            Assert.Equal(0.125, restored.MicrometersPerPixel);
+            Assert.Equal(0.125, restored.MicrometersPerPixelX);
+            Assert.Equal(0.125, restored.MicrometersPerPixelY);
+            Assert.Equal(new CalibrationKey("device-7", 10, 1000, 500), restored.CalibrationKey);
+            Assert.Equal(3, restored.SchemaVersion);
             Assert.Equal(6, restored.Measurements.Count);
             Assert.Equal(figures.Select(item => item.GetType()), restored.Measurements.Select(item => item.GetType()));
             var restoredLine = Assert.IsType<LineMeasurement>(restored.Measurements[0]);
@@ -62,6 +68,10 @@ public sealed class ImageSidecarStoreTests
             Assert.Equal(new MeasurementPoint(0.1, 0.2), Assert.IsType<PolylineMeasurement>(restored.Measurements[5]).Vertices[0]);
             using var json = System.Text.Json.JsonDocument.Parse(
                 File.ReadAllText(ImageSidecarStore.GetSidecarPath(imagePath)));
+            Assert.Equal(3, json.RootElement.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal(0.125, json.RootElement.GetProperty("micrometersPerPixelX").GetDouble());
+            Assert.Equal(0.125, json.RootElement.GetProperty("micrometersPerPixelY").GetDouble());
+            Assert.Equal("device-7", json.RootElement.GetProperty("calibrationKey").GetProperty("cameraId").GetString());
             var serializedLine = json.RootElement.GetProperty("measurements")[0];
             Assert.Equal(100, serializedLine.GetProperty("startX").GetDouble());
             Assert.Equal(100, serializedLine.GetProperty("startY").GetDouble());
@@ -80,40 +90,20 @@ public sealed class ImageSidecarStoreTests
         }
     }
 
-    [Fact]
-    public void Load_MigratesLegacyNormalizedFiguresWhenSavedAgain()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Load_IgnoresLegacySchemas(int schemaVersion)
     {
         string directory = Path.Combine(Path.GetTempPath(), "MicroLab.Imaging.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         string imagePath = Path.Combine(directory, "legacy.png");
-        string sidecarPath = ImageSidecarStore.GetSidecarPath(imagePath);
-        string id = Guid.NewGuid().ToString();
-        File.WriteAllText(sidecarPath, $$"""
-            {
-              "schemaVersion": 1,
-              "imageFileName": "legacy.png",
-              "objectiveMagnification": 4,
-              "measurements": [
-                { "kind": "line", "id": "{{id}}", "startX": 0.25, "startY": 0.5, "endX": 0.75, "endY": 0.5, "distanceMicrometers": 10 }
-              ]
-            }
-            """);
+        File.WriteAllText(ImageSidecarStore.GetSidecarPath(imagePath),
+            $"{{\"schemaVersion\":{schemaVersion},\"imageFileName\":\"legacy.png\",\"imageWidth\":800,\"imageHeight\":600}}");
 
         try
         {
-            var metadata = ImageSidecarStore.Load(imagePath);
-            Assert.NotNull(metadata);
-            Assert.Equal(0.25, Assert.IsType<LineMeasurement>(metadata.Measurements[0]).StartX);
-            metadata.ImageWidth = 800;
-            metadata.ImageHeight = 600;
-            ImageSidecarStore.Save(imagePath, metadata);
-
-            using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(sidecarPath));
-            Assert.Equal(ImageDocumentMetadata.CurrentSchemaVersion,
-                json.RootElement.GetProperty("schemaVersion").GetInt32());
-            Assert.Equal(200, json.RootElement.GetProperty("measurements")[0].GetProperty("startX").GetDouble());
-            var migrated = ImageSidecarStore.Load(imagePath);
-            Assert.Equal(0.25, Assert.IsType<LineMeasurement>(migrated!.Measurements[0]).StartX);
+            Assert.Null(ImageSidecarStore.Load(imagePath));
         }
         finally
         {

@@ -1,0 +1,38 @@
+<Window x:Class="MicroLab.App.LoginWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Вход в MicroLab" Width="430" Height="280" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" ShowInTaskbar="True">
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0" Margin="0,0,0,18">
+            <TextBlock Text="MicroLab" FontSize="23" FontWeight="SemiBold" Foreground="#FF23466B"/>
+            <TextBlock Text="Войдите, чтобы открыть рабочее окружение и разрешённые методики."
+                       TextWrapping="Wrap" Foreground="#FF59636E" Margin="0,4,0,0"/>
+        </StackPanel>
+        <Grid Grid.Row="1" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="Пользователь" VerticalAlignment="Center"/>
+            <ComboBox x:Name="AccountComboBox" Grid.Column="1" DisplayMemberPath="UserName"
+                      SelectedValuePath="Id" SelectionChanged="AccountSelectionChanged" MinHeight="30"/>
+        </Grid>
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="Пароль" VerticalAlignment="Center"/>
+            <PasswordBox x:Name="PasswordInput" Grid.Column="1" MinHeight="30" PasswordChanged="PasswordChanged"/>
+        </Grid>
+        <TextBlock Grid.Row="3" x:Name="HintText" Foreground="#FF65717D" TextWrapping="Wrap"
+                   Margin="110,8,0,0"/>
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="LoginButton" Content="Войти" IsDefault="True" Click="Login_Click"
+                    MinWidth="96" Padding="10,5" Margin="0,0,8,0"/>
+            <Button Content="Отменить" IsCancel="True" MinWidth="82" Padding="10,5"/>
+        </StackPanel>
+    </Grid>
+</Window>

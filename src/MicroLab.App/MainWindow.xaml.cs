@@ -8,6 +8,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using MicroLab.Wpf;
+using MicroLab.Calibration;
+using MicroLab.Methods.Abstractions;
 using Microsoft.Win32;
 
 namespace MicroLab.App;
@@ -15,10 +17,14 @@ namespace MicroLab.App;
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
+    private readonly AccessControlStore _accessControl;
+    private readonly IMethodCatalog _methodCatalog;
 
-    public MainWindow(MainViewModel vm)
+    public MainWindow(MainViewModel vm, AccessControlStore accessControl, IMethodCatalog methodCatalog)
     {
         InitializeComponent();
+        _accessControl = accessControl;
+        _methodCatalog = methodCatalog;
         DataContext = _vm = vm;
         PreviewMouseDown += OnWindowPreviewMouseDown;
         PreviewKeyDown += OnWindowPreviewKeyDown;
@@ -54,6 +60,42 @@ public partial class MainWindow : Window
         return false;
     }
 
+    private void NewSession_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SessionSetupWindow { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        RunFileAction(() => _vm.StartSession(dialog.ParentFolder, dialog.Sample, dialog.OperatorName));
+    }
+
+    private void EndSession_Click(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this, "Завершить текущий сеанс? Все события уже записаны в его папку.",
+                "Завершение сеанса", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            RunFileAction(_vm.EndSession);
+    }
+
+    private void SessionEventLog_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.SessionEvents.Count == 0) return;
+        var title = _vm.SessionDisplayText;
+        new SessionEventLogWindow(title, _vm.SessionEvents) { Owner = this }.ShowDialog();
+    }
+
+    private void MethodMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: IMicroscopeMethod method })
+            _vm.StartMethodCommand.Execute(method);
+    }
+
+    private void SwitchUser_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.IsSessionActive && MessageBox.Show(this,
+                "Смена пользователя завершит текущий сеанс и запишет его журнал. Продолжить?",
+                "Смена пользователя", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+        ((App)Application.Current).SwitchUser(this);
+    }
+
     private void BrowseFolder_Click(object sender, RoutedEventArgs e) => ChooseOutputFolder();
 
     private void SettingsFolders_Click(object sender, RoutedEventArgs e) => ChooseOutputFolder();
@@ -66,6 +108,28 @@ public partial class MainWindow : Window
             InitialDirectory = _vm.OutputDirectory,
         };
         if (dlg.ShowDialog(this) == true) _vm.SetOutputDirectory(dlg.FolderName);
+    }
+
+    private void AccessControl_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_vm.IsAdmin) return;
+        var dialog = new UserManagementWindow(_accessControl, _methodCatalog.Methods) { Owner = this };
+        if (dialog.ShowDialog() == true && dialog.SelectedEnvironmentAccount is { } account)
+        {
+            if (_vm.IsSessionActive)
+            {
+                MessageBox.Show(this, "Перед редактированием окружения завершите текущий сеанс.",
+                    "Права доступа", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            RunFileAction(() => _vm.SwitchEnvironmentTo(account));
+        }
+    }
+
+    private void ReturnToMyEnvironment_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_vm.IsAdmin) return;
+        RunFileAction(_vm.ReturnToMyEnvironment);
     }
 
     private void CameraSettings_Click(object sender, RoutedEventArgs e)
@@ -159,9 +223,10 @@ public partial class MainWindow : Window
 
     private void Calibration_Click(object sender, RoutedEventArgs e)
     {
+        if (!_vm.IsAdmin) return;
         var dialog = new CalibrationWindow(_vm.GetCalibrationImage(), _vm.GetCalibrationRecords(),
-            _vm.CurrentObjectiveMagnification, _vm.Objectives,
-            _vm.SelectedCamera?.Resolutions ?? Array.Empty<MicroLab.Core.Resolution>()) { Owner = this };
+            _vm.GetCalibrationCameraId(), _vm.CurrentObjectiveMagnification, _vm.Objectives,
+            _vm.GetCalibrationSupportedResolutions()) { Owner = this };
         if (dialog.ShowDialog() == true)
             RunFileAction(() =>
             {

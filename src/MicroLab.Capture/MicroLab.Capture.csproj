@@ -6,5 +6,6 @@
   <ItemGroup>
     <ProjectReference Include="..\MicroLab.Core\MicroLab.Core.csproj" />
     <ProjectReference Include="..\MicroLab.Recording\MicroLab.Recording.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
 </Project>

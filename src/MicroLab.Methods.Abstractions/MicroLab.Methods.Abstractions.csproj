@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Description>Контракты микроскопических методик и ручной ход выполнения.</Description>
+  </PropertyGroup>
+</Project>

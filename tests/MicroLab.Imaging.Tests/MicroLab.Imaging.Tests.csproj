@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\MicroLab.Imaging\MicroLab.Imaging.csproj" />
+    <ProjectReference Include="..\..\src\MicroLab.Calibration\MicroLab.Calibration.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

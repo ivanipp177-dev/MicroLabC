@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MicroLab.Calibration;
 
 /// <summary>Масштабы пикселя, измеренные для точной конфигурации оптической системы.</summary>
@@ -6,6 +8,7 @@ public sealed record CalibrationRecord
     public CalibrationKey Key { get; }
     public double MicrometersPerPixelX { get; }
     public double MicrometersPerPixelY { get; }
+    [JsonIgnore]
     public CalibrationScale Scale => new(MicrometersPerPixelX, MicrometersPerPixelY);
     public DateTimeOffset CalibratedAt { get; }
 

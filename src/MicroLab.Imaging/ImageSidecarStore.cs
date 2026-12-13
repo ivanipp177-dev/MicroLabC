@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MicroLab.Calibration;
 using MicroLab.Measurement;
 
 namespace MicroLab.Imaging;
@@ -43,7 +44,7 @@ public static class ImageSidecarStore
         }
     }
 
-    /// <summary>Возвращает null, если у снимка пока нет sidecar. Версия 1 мигрируется из нормализованных координат.</summary>
+    /// <summary>Возвращает null, если sidecar отсутствует или имеет устаревшую схему 1–2.</summary>
     public static ImageDocumentMetadata? Load(string imagePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(imagePath);
@@ -55,17 +56,13 @@ public static class ImageSidecarStore
             !versionElement.TryGetInt32(out int version))
             throw new InvalidDataException($"В sidecar отсутствует версия схемы: {sidecarPath}");
 
-        return version switch
-        {
-            1 => FromLegacyPayload(JsonSerializer.Deserialize<LegacySidecarPayload>(
-                document.RootElement.GetRawText(), JsonOptions)
-                ?? throw new InvalidDataException($"Файл метаданных пуст или повреждён: {sidecarPath}")),
-            ImageDocumentMetadata.CurrentSchemaVersion => FromPayload(JsonSerializer.Deserialize<SidecarPayload>(
-                document.RootElement.GetRawText(), JsonOptions)
-                ?? throw new InvalidDataException($"Файл метаданных пуст или повреждён: {sidecarPath}")),
-            _ => throw new InvalidDataException(
-                $"Версия метаданных {version} не поддерживается (ожидается 1 или {ImageDocumentMetadata.CurrentSchemaVersion})."),
-        };
+        if (version is 1 or 2) return null;
+        if (version != ImageDocumentMetadata.CurrentSchemaVersion)
+            throw new InvalidDataException(
+                $"Версия метаданных {version} не поддерживается (ожидается {ImageDocumentMetadata.CurrentSchemaVersion}).");
+        return FromPayload(JsonSerializer.Deserialize<SidecarPayload>(
+            document.RootElement.GetRawText(), JsonOptions)
+            ?? throw new InvalidDataException($"Файл метаданных пуст или повреждён: {sidecarPath}"));
     }
 
     private static SidecarPayload ToPayload(ImageDocumentMetadata metadata)
@@ -79,7 +76,9 @@ public static class ImageSidecarStore
             ImageWidth = metadata.ImageWidth,
             ImageHeight = metadata.ImageHeight,
             ObjectiveMagnification = metadata.ObjectiveMagnification,
-            MicrometersPerPixel = metadata.MicrometersPerPixel,
+            MicrometersPerPixelX = metadata.MicrometersPerPixelX,
+            MicrometersPerPixelY = metadata.MicrometersPerPixelY,
+            CalibrationKey = metadata.CalibrationKey,
             Camera = metadata.Camera,
             Measurements = (metadata.Measurements ?? [])
                 .Select(figure => ImageCoordinateMapper.ToPixels(figure, metadata.ImageWidth, metadata.ImageHeight))
@@ -98,7 +97,7 @@ public static class ImageSidecarStore
     private static ImageDocumentMetadata FromPayload(SidecarPayload payload)
     {
         if (payload.ImageWidth <= 0 || payload.ImageHeight <= 0)
-            throw new InvalidDataException("В sidecar версии 2 должны быть указаны положительные размеры изображения.");
+            throw new InvalidDataException("В sidecar версии 3 должны быть указаны положительные размеры изображения.");
         return new ImageDocumentMetadata
         {
             SchemaVersion = ImageDocumentMetadata.CurrentSchemaVersion,
@@ -109,7 +108,9 @@ public static class ImageSidecarStore
             ImageWidth = payload.ImageWidth,
             ImageHeight = payload.ImageHeight,
             ObjectiveMagnification = payload.ObjectiveMagnification,
-            MicrometersPerPixel = payload.MicrometersPerPixel,
+            MicrometersPerPixelX = payload.MicrometersPerPixelX,
+            MicrometersPerPixelY = payload.MicrometersPerPixelY,
+            CalibrationKey = payload.CalibrationKey,
             Camera = payload.Camera,
             Measurements = (payload.Measurements ?? [])
                 .Select(figure => ImageCoordinateMapper.ToNormalized(figure, payload.ImageWidth, payload.ImageHeight))
@@ -124,22 +125,6 @@ public static class ImageSidecarStore
         };
     }
 
-    private static ImageDocumentMetadata FromLegacyPayload(LegacySidecarPayload payload) => new()
-    {
-        SchemaVersion = ImageDocumentMetadata.CurrentSchemaVersion,
-        SavedAt = payload.SavedAt,
-        ImageFileName = payload.ImageFileName,
-        GraphicsFlattened = payload.GraphicsFlattened,
-        OriginalImageFileName = payload.OriginalImageFileName,
-        ImageWidth = payload.ImageWidth,
-        ImageHeight = payload.ImageHeight,
-        ObjectiveMagnification = payload.ObjectiveMagnification,
-        MicrometersPerPixel = payload.MicrometersPerPixel,
-        Camera = payload.Camera,
-        Measurements = payload.Measurements ?? [],
-        ScaleBar = payload.ScaleBar,
-    };
-
     private sealed class SidecarPayload
     {
         public SidecarPayload() { }
@@ -152,28 +137,13 @@ public static class ImageSidecarStore
         public int ImageWidth { get; set; }
         public int ImageHeight { get; set; }
         public int ObjectiveMagnification { get; set; }
-        public double? MicrometersPerPixel { get; set; }
+        public double? MicrometersPerPixelX { get; set; }
+        public double? MicrometersPerPixelY { get; set; }
+        public CalibrationKey? CalibrationKey { get; set; }
         public CameraSettingsSnapshot? Camera { get; set; }
         public List<PixelMeasurementFigure> Measurements { get; set; } = [];
         public PixelScaleBarSnapshot? ScaleBar { get; set; }
     }
 
-    private sealed class LegacySidecarPayload
-    {
-        public LegacySidecarPayload() { }
-
-        public int SchemaVersion { get; set; } = 1;
-        public DateTimeOffset SavedAt { get; set; }
-        public string ImageFileName { get; set; } = string.Empty;
-        public bool GraphicsFlattened { get; set; }
-        public string? OriginalImageFileName { get; set; }
-        public int ImageWidth { get; set; }
-        public int ImageHeight { get; set; }
-        public int ObjectiveMagnification { get; set; }
-        public double? MicrometersPerPixel { get; set; }
-        public CameraSettingsSnapshot? Camera { get; set; }
-        public List<IMeasurementFigure>? Measurements { get; set; } = [];
-        public ScaleBarSnapshot? ScaleBar { get; set; }
-    }
 
 }

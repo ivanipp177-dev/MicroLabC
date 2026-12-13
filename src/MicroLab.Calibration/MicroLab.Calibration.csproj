@@ -3,5 +3,10 @@
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>MicroLab.Calibration</AssemblyName>
     <RootNamespace>MicroLab.Calibration</RootNamespace>
+    <Description>Platform-independent calibration models, scale analysis, and service.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MicroLab.Core\MicroLab.Core.csproj" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
 </Project>

@@ -1,4 +1,6 @@
 using MicroLab.Calibration;
+using MicroLab.Core;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MicroLab.Calibration.Tests;
 
@@ -7,14 +9,15 @@ public sealed class CalibrationServiceTests
     private static readonly CalibrationResolution Hd = new(1920, 1080);
     private static readonly CalibrationResolution FullHd = new(3840, 2160);
 
-    private static OpticalSystemContext CreateContext(CalibrationResolution? extraSupported = null) =>
-        new("camera-1", 20, 0.50,
+    private static OpticalSystemContext CreateContext(CalibrationResolution? extraSupported = null,
+        string cameraId = "camera-1", int objective = 20, double? adapter = 0.50) =>
+        new(cameraId, objective, adapter,
             extraSupported is { } extra ? new[] { Hd, extra } : new[] { Hd });
 
     private static CalibrationRecord CreateRecord(CalibrationResolution resolution,
-        string cameraId = "camera-1", int objective = 20, double? adapter = 0.50,
-        double x = 0.125, double y = 0.126, DateTimeOffset? calibratedAt = null) =>
-        new(new CalibrationKey(cameraId, objective, adapter, resolution.Width, resolution.Height),
+        string cameraId = "camera-1", int objective = 20,
+        double x = 0.125, double y = 0.125, DateTimeOffset? calibratedAt = null) =>
+        new(new CalibrationKey(cameraId, objective, resolution.Width, resolution.Height),
             x, y, calibratedAt ?? DateTimeOffset.UtcNow);
 
     [Fact]
@@ -33,14 +36,20 @@ public sealed class CalibrationServiceTests
     }
 
     [Fact]
-    public void DoesNotApproximateOrReuseCalibrationFromAnotherResolution()
+    public void UnknownResolutionUsesExplicitCropAssumptionWithoutWidthRescaling()
     {
-        var service = new CalibrationService([CreateRecord(Hd)]);
+        var service = new CalibrationService([CreateRecord(Hd, x: 0.2, y: 0.2)]);
         var context = CreateContext(extraSupported: FullHd);
 
-        Assert.Null(service.GetScaleForCurrentMode(context, FullHd));
-        Assert.False(service.IsCalibrationValid(context, FullHd));
-        Assert.Equal(CalibrationValidityStatus.MissingCalibration, service.Validate(context, FullHd).Status);
+        CalibrationScale? scale = service.GetScaleForCurrentMode(context, FullHd);
+        var validation = service.Validate(context, FullHd);
+
+        Assert.NotNull(scale);
+        Assert.Equal(0.2, scale.MicrometersPerPixelX);
+        Assert.Equal(0.2, scale.MicrometersPerPixelY);
+        Assert.Equal(CalibrationValidityStatus.AssumedCropSamePixelPitch, validation.Status);
+        Assert.True(validation.IsValid);
+        Assert.False(validation.IsExact);
     }
 
     [Fact]
@@ -55,17 +64,25 @@ public sealed class CalibrationServiceTests
     }
 
     [Theory]
-    [InlineData("camera-2", 20, 0.50)]
-    [InlineData("camera-1", 40, 0.50)]
-    [InlineData("camera-1", 20, 0.75)]
-    [InlineData("camera-1", 20, null)]
-    public void RejectsCalibrationFromDifferentKey(string cameraId, int objective, double? adapter)
+    [InlineData("camera-2", 20)]
+    [InlineData("camera-1", 40)]
+    public void RejectsCalibrationFromDifferentCameraOrObjective(string cameraId, int objective)
     {
         var service = new CalibrationService([CreateRecord(Hd)]);
-        var context = new OpticalSystemContext(cameraId, objective, adapter, [Hd]);
+        var context = CreateContext(cameraId: cameraId, objective: objective);
 
         Assert.False(service.IsCalibrationValid(context, Hd));
         Assert.Null(service.GetScaleForCurrentMode(context, Hd));
+    }
+
+    [Fact]
+    public void CMountIsInformationalAndDoesNotAffectCalibrationKey()
+    {
+        var service = new CalibrationService([CreateRecord(Hd)]);
+        var context = CreateContext(adapter: 0.75);
+
+        Assert.Equal(CalibrationValidityStatus.Valid, service.Validate(context, Hd).Status);
+        Assert.NotNull(service.GetScaleForCurrentMode(context, Hd));
     }
 
     [Fact]
@@ -83,5 +100,36 @@ public sealed class CalibrationServiceTests
         Assert.NotNull(scale);
         Assert.Equal(0.2, scale.MicrometersPerPixelX);
         Assert.Equal(0.2, scale.MicrometersPerPixelY);
+    }
+
+    [Fact]
+    public void SavedImageScaleRequiresMatchingCalibrationKeyDimensions()
+    {
+        ICalibrationService service = new CalibrationService();
+        var key = new CalibrationKey("camera-1", 10, 640, 480);
+        var scale = new CalibrationScale(0.125, 0.125);
+
+        Assert.Equal(scale, service.GetScaleForImage(key, scale, new CalibrationResolution(640, 480)));
+        Assert.Null(service.GetScaleForImage(key, scale, new CalibrationResolution(1280, 720)));
+        Assert.Null(service.GetScaleForImage(null, scale, new CalibrationResolution(640, 480)));
+    }
+
+    [Fact]
+    public void ReplacingRecordsUpdatesServiceImmediately()
+    {
+        var service = new CalibrationService();
+        service.ReplaceRecords([CreateRecord(Hd, x: 0.3, y: 0.3)]);
+
+        Assert.Equal(0.3, service.GetScaleForCurrentMode(CreateContext(), Hd)?.MicrometersPerPixelX);
+    }
+
+    [Fact]
+    public void CalibrationModuleRegistersServiceInDependencyInjection()
+    {
+        var services = new ServiceCollection();
+        services.AddModule<CalibrationModule>();
+        using var provider = services.BuildServiceProvider();
+
+        Assert.IsType<CalibrationService>(provider.GetRequiredService<ICalibrationService>());
     }
 }
