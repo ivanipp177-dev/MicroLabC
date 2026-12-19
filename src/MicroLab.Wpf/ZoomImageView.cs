@@ -1458,25 +1458,23 @@ public sealed class ZoomImageView : Border
             _horizontalScrollBar.Visibility = showHorizontal ? Visibility.Visible : Visibility.Collapsed;
             _verticalScrollBar.Visibility = showVertical ? Visibility.Visible : Visibility.Collapsed;
 
-            double horizontalMin = Math.Min(0, viewport.Width - scaledWidth);
-            double horizontalMax = Math.Max(0, viewport.Width - scaledWidth);
-            double horizontalRange = horizontalMax - horizontalMin;
+            // Смещение рисунка: 0 — левый или верхний край, отрицательное — сдвиг к правому или нижнему.
+            // Полоса прокрутки: 0 — левый или верхний край, максимум — правый или нижний.
+            double horizontalRange = Math.Max(0, scaledWidth - viewport.Width);
             _horizontalScrollBar.Minimum = 0;
             _horizontalScrollBar.Maximum = horizontalRange;
             _horizontalScrollBar.ViewportSize = viewport.Width;
             _horizontalScrollBar.SmallChange = 24;
             _horizontalScrollBar.LargeChange = Math.Max(1, viewport.Width * 0.9);
-            _horizontalScrollBar.Value = Math.Clamp(_offsetX - horizontalMin, 0, horizontalRange);
+            _horizontalScrollBar.Value = OffsetToScroll(_offsetX, horizontalRange);
 
-            double verticalMin = Math.Min(0, viewport.Height - scaledHeight);
-            double verticalMax = Math.Max(0, viewport.Height - scaledHeight);
-            double verticalRange = verticalMax - verticalMin;
+            double verticalRange = Math.Max(0, scaledHeight - viewport.Height);
             _verticalScrollBar.Minimum = 0;
             _verticalScrollBar.Maximum = verticalRange;
             _verticalScrollBar.ViewportSize = viewport.Height;
             _verticalScrollBar.SmallChange = 24;
             _verticalScrollBar.LargeChange = Math.Max(1, viewport.Height * 0.9);
-            _verticalScrollBar.Value = Math.Clamp(_offsetY - verticalMin, 0, verticalRange);
+            _verticalScrollBar.Value = OffsetToScroll(_offsetY, verticalRange);
         }
         finally
         {
@@ -1488,10 +1486,10 @@ public sealed class ZoomImageView : Border
     private void OnHorizontalScrollBarValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_updatingScrollBars) return;
-        double scaledWidth = _imageWidth * _scale;
-        double minOffset = Math.Min(0, RenderSize.Width - scaledWidth);
-        double range = Math.Max(0, scaledWidth - RenderSize.Width);
-        _offsetX = minOffset + Math.Clamp(e.NewValue, 0, range);
+        double range = Math.Max(0, _imageWidth * _scale - RenderSize.Width);
+        if (range <= 0) return;
+        _offsetX = ScrollToOffset(e.NewValue, range);
+        ConstrainOffsets(RenderSize);
         PublishViewportRect();
         InvalidateVisual();
     }
@@ -1499,13 +1497,17 @@ public sealed class ZoomImageView : Border
     private void OnVerticalScrollBarValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_updatingScrollBars) return;
-        double scaledHeight = _imageHeight * _scale;
-        double minOffset = Math.Min(0, RenderSize.Height - scaledHeight);
-        double range = Math.Max(0, scaledHeight - RenderSize.Height);
-        _offsetY = minOffset + Math.Clamp(e.NewValue, 0, range);
+        double range = Math.Max(0, _imageHeight * _scale - RenderSize.Height);
+        if (range <= 0) return;
+        _offsetY = ScrollToOffset(e.NewValue, range);
+        ConstrainOffsets(RenderSize);
         PublishViewportRect();
         InvalidateVisual();
     }
+
+    private static double OffsetToScroll(double offset, double range) => Math.Clamp(-offset, 0, range);
+
+    private static double ScrollToOffset(double value, double range) => -Math.Clamp(value, 0, range);
 
     private void OnLiveBitmapChanged(object? sender, EventArgs e) => InvalidateVisual();
 }
